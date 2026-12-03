@@ -387,6 +387,52 @@ function check(group, name, pass, detail){
   check('O','切り替えても自動スクロールは止まらない', o1x.scrolling);
   check('O','送りの速さは「1行あたりの秒数」のまま', Math.abs(o1.perRow-o0.perRow)<1e-9 && Math.abs(o2.perRow-o0.perRow)<1e-9);
 
+  console.log('\n【P】編集の途中で画面が組み直されても、入力中の直しは消えない（2026-12-04 追加）');
+  // 三好さんの報告：編集中に「表示の確認」のそろえを切り替えたら、直す前に戻った。
+  // そろえの保存 → 同期で曲が届く → 画面の組み直し、で入力欄が保存済みの譜面に戻っていた
+  const pp = await p.evaluate(()=>{
+    const t='C       G\nあさのひかり\n';
+    const mk=id=>{ const s=parseSheet(t); return Object.assign(s,{id,title:'元の曲名',artist:'A',text:t,bpm:100,key:'C',capo:0,
+      folder:'A',transpose:0,v:2,sv:2}); };
+    songs=[mk('a'),mk('b')]; playlists=[]; openSong=null; editing=null; render(); editSong('a');
+    const ta=document.getElementById('eText');
+    const typed='C       G       Am\nあさのひかりのなかで\nF\nきみがわらう\n';
+    ta.value=typed; ta.dispatchEvent(new Event('input'));
+    document.getElementById('eTitle').value='直した曲名';
+    const o={};
+    togglePrevAlign();
+    // 同期で曲が届いたときと同じ：一覧がクラウドの中身（保存前の譜面）で入れ替わり、画面を組み直す
+    songs=songs.map(x=>JSON.parse(JSON.stringify(x))); render();
+    o.そろえ後も本文が残る = document.getElementById('eText').value===typed;
+    o.曲名も残る = document.getElementById('eTitle').value==='直した曲名';
+    o.確認の表示も入力どおり = /きみがわらう/.test(document.getElementById('editPrev').innerText);
+    o.保存前は本体を書き換えない = songs[0].text===t;
+    togglePrevAlign(); render();
+    o.もう一度切り替えても残る = document.getElementById('eText').value===typed;
+    saveEdit();
+    o.保存すると直しが入る = songs.find(x=>x.id==='a').text===typed;
+    // 別の曲の編集に移ったら、前の曲の入力は持ち越さない
+    editSong('b');
+    o.別の曲には持ち越さない = document.getElementById('eText').value===t;
+    // 同じ曲でも、編集を開き直したら保存済みの譜面から始める
+    document.getElementById('eText').value='もちこさない'; editSong('b');
+    o.開き直しは保存済みから = document.getElementById('eText').value===t;
+    // 「戻る」で取り消したら、次に開いたときは保存済みの譜面
+    document.getElementById('eText').value='けしてほしい'; cancelEdit(); editSong('b');
+    o.取り消しは元どおり = document.getElementById('eText').value===t;
+    cancelEdit();
+    return o;
+  });
+  check('P','そろえを切り替えて画面が組み直されても、入力中の譜面が残る', pp.そろえ後も本文が残る);
+  check('P','曲名など、ほかの入力欄も残る', pp.曲名も残る);
+  check('P','確認の表示も入力中の譜面で出る', pp.確認の表示も入力どおり);
+  check('P','保存するまで曲の本体は書き換えない', pp.保存前は本体を書き換えない);
+  check('P','何度切り替えても残る', pp.もう一度切り替えても残る);
+  check('P','上書き保存すると直しが入る', pp.保存すると直しが入る);
+  check('P','別の曲の編集には持ち越さない', pp.別の曲には持ち越さない);
+  check('P','編集を開き直したら、保存済みの譜面から始まる', pp.開き直しは保存済みから);
+  check('P','「戻る」で取り消せば元の譜面に戻る', pp.取り消しは元どおり);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

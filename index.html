@@ -2748,7 +2748,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261124-22';
+const APP_BUILD = 'V261204-01';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -4454,10 +4454,32 @@ function render(){
   renderInner();
   try{ bindSwipeRows(document.getElementById('view')); }catch(e){}
 }
+// 編集画面の入力途中の中身（同じ曲を編集し続けているときだけ）
+function keepEditForm(){
+  if (!editing) return null;
+  const ta = document.getElementById('eText');
+  if (!ta || ta.dataset.for !== editing) return null;
+  const v = id => { const e = document.getElementById(id); return e ? e.value : null; };
+  return {text: ta.value, title: v('eTitle'), artist: v('eArtist'), ver: v('eVer'),
+    top: ta.scrollTop, a: ta.selectionStart, b: ta.selectionEnd, focus: document.activeElement === ta};
+}
+function restoreEditForm(k){
+  if (!k) return;
+  const set = (id, val)=>{ const e = document.getElementById(id); if (e && val != null) e.value = val; };
+  set('eText', k.text); set('eTitle', k.title); set('eArtist', k.artist); set('eVer', k.ver);
+  const ta = document.getElementById('eText');
+  if (!ta) return;
+  ta.scrollTop = k.top;
+  if (k.focus){ try{ ta.focus({preventScroll:true}); ta.setSelectionRange(k.a, k.b); }catch(e){} }
+}
 function renderInner(){
   renderTabs();
   const hdr = document.getElementById('hdrInner');
   const view = document.getElementById('view');
+  // 編集中に画面を組み直すとき（同期で曲が届いた・設定を保存した など）は、
+  // 入力途中の中身を控えておき、組み直したあとに戻す。
+  // 控えないと、保存前の直しが保存済みの譜面で上書きされて消える（2026-12-04 三好さん報告）
+  const kept = keepEditForm();
   view.innerHTML = '';
   // 編集中は本文と確認を横に広く使う
   view.classList.toggle('wide', !!editing || tab === 'new');
@@ -4488,7 +4510,7 @@ function renderInner(){
       <div class="split">
         <div class="card sp-a">
           <h2>コード譜</h2>
-          <textarea id="eText" oninput="livePreview()" onscroll="syncScroll('eText','editPrev')">${esc(s.text||'')}</textarea>
+          <textarea id="eText" data-for="${esc(s.id)}" oninput="livePreview()" onscroll="syncScroll('eText','editPrev')">${esc(s.text||'')}</textarea>
         </div>
         <div class="card sp-b">
           <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
@@ -4504,6 +4526,7 @@ function renderInner(){
         <div class="btnrow"><button class="ghost danger" onclick="askDelete('${s.id}')">削除する</button></div>
       </div>`;
     view.appendChild(d);
+    restoreEditForm(kept);
     drawPalette();
     livePreview();
     return;
@@ -5360,6 +5383,8 @@ function editSong(id){ if (isViewer) return; stopScroll(); stopSongRec(); stopMe
   // キーやカポを直すとその場で効くので、戻れるように控えを取っておく
   const s0 = songs.find(x=>x.id===id);
   editSnap = s0 ? JSON.stringify(s0) : null;
+  // 編集を開き直すときは、保存済みの譜面から始める（前の入力途中を持ち越さない）
+  const oldTa = document.getElementById('eText'); if (oldTa) delete oldTa.dataset.for;
   editing = id; openSong = null; render();
   document.getElementById('main').scrollTop = 0; }
 function cancelEdit(){
