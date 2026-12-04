@@ -729,6 +729,74 @@ function check(group, name, pass, detail){
   check('V','マイコードに入れたものは、編集画面で F と打つと候補に出る', vv.sug.includes('Fmaj7(#11)'), vv.sug.join(' '));
   check('V','Bm7(9,11) のようにテンションを並べた書き方もコードとして読む', vv.tension.every(Boolean) && vv.tensionLine==='chord', JSON.stringify(vv.tension)+' '+vv.tensionLine);
 
+  console.log('\n【W】コードの音を鳴らす・進行のタブ（2026-12-04 追加）');
+  const ww = await p.evaluate(async ()=>{
+    const o={};
+    const nm = (id, root)=>progChords(PROGRESSIONS.find(x=>x.id===id), root).map(c=>c.name).join(' ');
+    o.count = PROGRESSIONS.length;
+    o.allParse = PROGRESSIONS.every(p=>p.steps.split(/\s+/).every(t=>parseStep(t)));
+    o.royalC = nm('royal', 0);
+    o.twoFiveG = nm('251', 7);
+    o.andaA = nm('andalusia', 9);
+    o.royalBb = nm('royal', 10);            // ♭のキーは ♭ で書く
+    o.parse = JSON.stringify(parseStep('bVIM7/2'));
+    o.deg = degLabel('bVIIM7');
+    // 押さえ方 A / B / C：どのキー・どの進行でも形が出る。B は開放弦2本以上か「きれいな形」、C はセーハ
+    o.missing=[]; o.bBad=[]; o.cOpen=[];
+    const OPEN=[4,9,2,7,11,4];
+    for (let r=0;r<12;r++) PROGRESSIONS.forEach(p=>progChords(p,r).forEach(c=>{
+      ['A','B','C'].forEach(st=>{ const v=voicingFor(c,st); if(!v||!v.frets||v.frets.length!==6) o.missing.push(st+' '+c.name); });
+      const b=voicingFor(c,'B');
+      if (b && b.how==='開放弦を鳴らす形'){
+        const low=b.frets.findIndex(x=>x>=0);
+        if (b.frets.filter(x=>x===0).length<2 || (OPEN[low]+b.frets[low])%12!==c.rootPc) o.bBad.push(c.name+' '+b.frets.join(''));
+      }
+      const cc=voicingFor(c,'C');
+      if (cc && !/開放弦/.test(cc.how) && cc.frets.some(x=>x===0)) o.cOpen.push(c.name+' '+cc.frets.join(','));
+    }));
+    o.bC = voicingFor(progChords({mode:'major',steps:'I'},0)[0],'B').frets.join(',');
+    // タブの画面
+    openSong=null; editing=null; tab='prog'; render();
+    o.tabs = [...document.querySelectorAll('nav button, .tabs button, #tabs button')].map(e=>e.textContent.trim()).filter(t=>/進行/.test(t)).length;
+    o.keys = document.querySelectorAll('#progKeys .pk').length;
+    o.chips = [...document.querySelectorAll('.picker .pk')].filter(e=>PROGRESSIONS.some(x=>e.textContent.trim()===x.name)).length;
+    o.cards = [...document.querySelectorAll('#progOut .dn')].map(e=>e.textContent).join(' ');
+    o.dia = [...document.querySelectorAll('#progDiatonic .dn')].map(e=>e.textContent).join(' ');
+    o.diaFn = document.querySelectorAll('#progDiatonic .dcard').length && /トニック/.test(document.getElementById('progDiatonic').textContent);
+    o.snd = document.querySelectorAll('#progOut button').length;
+    setProgRoot(7); setProg('251');
+    o.g251 = [...document.querySelectorAll('#progOut .dn')].map(e=>e.textContent).join(' ');
+    setProgStyle('C');
+    o.cOn = [...document.querySelectorAll('.pk.on')].some(e=>/セーハ/.test(e.textContent));
+    // 音：鳴らしても止めても例外にならない
+    try { playChordSound([-1,3,2,0,1,0]); o.played = gtLive.length; gtStop(); } catch(e){ o.playErr = e.message; }
+    try { startProg(); await new Promise(r=>setTimeout(r,400)); o.loopOn = progOn && gtLive.length>0;
+          o.btnTxt = document.getElementById('progPlayBtn').textContent;
+          go('list'); o.stoppedByTab = !progOn; } catch(e){ o.loopErr = e.message; }
+    // コード表のカードにも「♪ 鳴らす」
+    tab='ch'; render(); drawMyChords();
+    o.chSnd = document.querySelectorAll('#shapeOut button, #openVoicingOut button').length>0 &&
+      [...document.querySelectorAll('#openVoicingOut button')].some(b=>/鳴らす/.test(b.textContent));
+    showChord('Am'); o.popSnd = [...document.querySelectorAll('#popGrid button')].some(b=>/鳴らす/.test(b.textContent)); closePop();
+    progRoot=0; progId='royal'; progStyle='A'; tab='list'; render();
+    return o;
+  });
+  check('W','進行は20種類以上、どれも度数として読める', ww.count>=20 && ww.allParse, ww.count+'種');
+  check('W','王道進行 Key C → FM7 G7 Em7 Am', ww.royalC==='FM7 G7 Em7 Am', ww.royalC);
+  check('W','ツーファイブワン Key G → Am7 D7 GM7 GM7', ww.twoFiveG==='Am7 D7 GM7 GM7', ww.twoFiveG);
+  check('W','アンダルシア進行 Key Am → Am G F E7', ww.andaA==='Am G F E7', ww.andaA);
+  check('W','♭のキー（B♭）では ♭ で書く', ww.royalBb==='EbM7 F7 Dm7 Gm', ww.royalBb);
+  check('W','「bVIM7/2」を度数・拍数として読む・Ⅶ のように見せる', ww.parse==='{"deg":"bVIM7","semi":8,"q":"maj7","beats":2}' && ww.deg==='♭ⅦM7', ww.parse+' '+ww.deg);
+  check('W','12キー×全進行で、A/B/C どれも押さえ方が出る', ww.missing.length===0, ww.missing.slice(0,8).join('、'));
+  check('W','B（開放弦を鳴らす形）は開放弦2本以上・根音が一番低い', ww.bBad.length===0, ww.bBad.slice(0,8).join('、'));
+  check('W','C（セーハ）は開放弦を使わない', ww.cOpen.length===0, ww.cOpen.slice(0,8).join('、'));
+  check('W','タブに「進行」・キー12個・進行のボタンが全部出る', ww.tabs>=1 && ww.keys===12 && ww.chips===ww.count, `tabs${ww.tabs} keys${ww.keys} chips${ww.chips}`);
+  check('W','王道進行のカードとダイアトニックコード（働き付き）が出る', ww.cards==='FM7 G7 Em7 Am' && ww.dia==='CM7 Dm7 Em7 FM7 G7 Am7 Bm7-5' && ww.diaFn, ww.cards+' / '+ww.dia);
+  check('W','キー G・ツーファイブに切り替えると中身が変わる・C を選ぶと印が付く', ww.g251==='Am7 D7 GM7 GM7' && ww.cOn, ww.g251);
+  check('W','コードを鳴らせる（例外なし）', !ww.playErr && ww.played>0, ww.playErr||('音'+ww.played));
+  check('W','ループ再生が始まり、タブを移ると止まる', !ww.loopErr && ww.loopOn && /止める/.test(ww.btnTxt) && ww.stoppedByTab, ww.loopErr||ww.btnTxt);
+  check('W','コード表・押さえ方の画面にも「♪ 鳴らす」がある', ww.chSnd && ww.popSnd);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }
