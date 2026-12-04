@@ -1205,8 +1205,10 @@ function capoBaseOf(s){ return s.capoBase === 'sound' ? 'sound' : 'play'; }
 
 // いま譜面に書いてあるコードが「何カポ用の押さえ方」なのか。
 // 鳴る音で書いてある譜面は 0カポ用とみなす
+// 決める順番は ①原曲キー（鳴る音。動かない）→ ②カポ（押さえる形が決まる）→ ③譜面の音（どちらで見せるか）。
+// 鳴る音で書く譜面は、カポがいくつでも「鳴る音のまま」見せる（2026-12-04 三好さんの指示で決めた）
 function textCapoOf(s){
-  if (capoBaseOf(s) === 'sound') return 0;
+  if (capoBaseOf(s) === 'sound') return parseInt(s.capo, 10) || 0;
   return s.textCapo != null ? s.textCapo : (s.capo || 0);
 }
 // 画面に出すコードを何半音ずらすか。
@@ -1541,13 +1543,23 @@ function keyBtnLabel(s){
   const k = String(s.key||'').trim();
   return (k || '指定なし') + '<i>鳴る音のキー</i>';
 }
+// 譜面に書かれているべきキー。「押さえる形」で書く譜面なら カポのぶん下げた形、
+// 「鳴る音」で書く譜面なら鳴る音そのもの（2026-12-04 修理：以前は鳴る音の譜面でも
+// カポのぶん下げた形と比べてしまい、合っているのに「食い違っています」と出ていた）
+function sheetTargetKeyOf(s){
+  const sound = shiftKey(s.key, s.transpose || 0);
+  // 押さえる形の譜面は「書いたときのカポ」（textCapo）で書いてある。曲の画面でカポを動かしても
+  // 文字は書き換えずに見せ方だけずらすので、ここは今のカポではなく書いたときのカポで比べる
+  return capoBaseOf(s) === 'play' ? shiftKey(sound, -textCapoOf(s)) : sound;
+}
 function keyNoteHtml(s){
   const sound   = shiftKey(s.key, s.transpose || 0);
-  const target  = shiftKey(sound, -(s.capo || 0));
+  const play    = shiftKey(sound, -(s.capo || 0));
+  const target  = sheetTargetKeyOf(s);
   const written = writtenKeyOf(s);
   const off = !!(s.key && written && !sameKeyName(written, target));
   return `<p class="sub" style="margin:7px 0 0">
-      <b>${esc(sound||'—')}</b> で鳴る曲。カポ ${s.capo||0} なら押さえるのは <b>${esc(target||'—')}</b>。
+      <b>${esc(sound||'—')}</b> で鳴る曲。カポ ${s.capo||0} なら押さえるのは <b>${esc(play||'—')}</b>。
       譜面は <b>${esc(written||'—')}</b> で書いてあります。${off
         ? ` <b style="color:#c0392b">食い違っています。</b>
             <button class="mini" onclick="openEditKeyPick()">合わせる</button>`
@@ -1712,18 +1724,17 @@ const HELP = {
     <p>この2つは<b>その曲に保存</b >され、同時に<b>この端末の既定</b>としても覚えます。
       まだ個別に決めていない曲は、その既定の大きさ・ぞろえで開きます。</p>`],
   keycapo: ['キーとカポ', `
-    <p><b>決まりはこの3つです。</b></p>
-    <p>1. <b>原曲キー</b>…この曲がカポなしで何の音で鳴るかの<b>覚え書き</b>です。
-      選び直しても、譜面の文字もカポも動きません。</p>
-    <p>2. <b>カポ</b>…選ぶと<b>譜面のコードをその押さえ方に書き換えます</b>。
-      カポは鳴る音を変えずに押さえ方を変えるものなので、原曲キーは動きません。
-      （「譜面の音」を「カポなしの鳴る音」にしているときは書き換えません）</p>
-    <p>3. <b>譜面を原曲キーに合わせる</b>…原曲キーを選ぶ画面の下にあるボタンです。
-      <b>押したときだけ</b>、譜面のコードを原曲キーとカポから決まるキーへ移調します。</p>
-    <p>読み込んだ譜面がすでにカポ付きのコードで書いてあるときは、
-      原曲キーに本当のキーを、カポに譜面のカポを入れるだけで合います。ボタンは押さなくて構いません。</p>
-    <p><b>譜面の音</b>…その譜面が「カポを付けて押さえる形」で書いてあるのか、
-      「カポなしの鳴る音」で書いてあるのかの指定です。押すたびに切り替わります。</p>`],
+    <p><b>①原曲キー → ②カポ → ③譜面の音 の順に決まります。</b></p>
+    <p>1. <b>原曲キー</b>…この曲がカポなしで何の音で鳴るかです。いちばん上の決まりで、
+      カポや譜面の音を変えても動きません。選び直しても、譜面の文字もカポも動きません。</p>
+    <p>2. <b>カポ</b>…原曲キーからカポのぶん下げたものが、押さえる形になります（A♭ の曲をカポ1なら G）。
+      「押さえる形」で見ているときは、選ぶと<b>譜面のコードをその押さえ方に書き換えます</b>。</p>
+    <p>3. <b>譜面の音</b>…譜面を<b>どちらで見せるか</b>の切り替えです。押すたびに、
+      「カポを付けて押さえる形」（G C D G）と「カポなしの鳴る音」（A♭ D♭ E♭ A♭）の間で譜面のコードを書き換えます。
+      鳴る音は変わりません。「鳴る音」で見ているときは、カポを変えても譜面は原曲キーのままです。</p>
+    <p><b>カポを原曲キーに合わせる</b>…原曲キーを選ぶ画面の下にあるボタンです。
+      原曲キーを知らずにカポ付きで譜面を書いたあと、原曲キーが分かったときに使います。
+      原曲キーと譜面のキーの差から<b>カポを決めます</b>（原曲 A♭ で譜面が G ならカポ1）。譜面のコードは移調しません。</p>`],
   keycapo_old: ['キーとカポ', `
     <p>この2つは<b>「この譜面が何か」を書き留めておく欄</b>です。
       選び直しても<b>譜面の文字は動きません</b>。</p>
@@ -1876,8 +1887,9 @@ function openEditKeyPick(){
   const chip = k => `<button class="pk${sameKeyName(k, s.key)?' on':''}"
     onclick="setEditKey('${k}')">${k}</button>`;
   const written = writtenKeyOf(s);
-  const target  = shiftKey(shiftKey(s.key, s.transpose || 0), -(s.capo || 0));
+  const target  = sheetTargetKeyOf(s);
   const needs   = !!(s.key && written && !sameKeyName(written, target));
+  const fit     = capoToMatch(s);
   popPick('原曲キーを選ぶ',
     'カポを付けずに鳴っている音のキーです。選んでも、譜面の文字とカポは動きません。',
     `<div class="picker" style="gap:6px;margin-bottom:4px">
@@ -1892,13 +1904,17 @@ function openEditKeyPick(){
     </div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
       <p class="sub" style="margin:0 0 8px">譜面は <b>${esc(written || '—')}</b> で書いてあります。
-        ${s.key ? `原曲キー <b>${esc(s.key)}</b>・カポ ${s.capo||0} なら、譜面は <b>${esc(target||'—')}</b> のはずです。` : ''}
-        ${needs ? '<br><b>食い違っています。</b>譜面の文字を合わせるなら、下を押してください。'
+        ${s.key ? (capoBaseOf(s) === 'play'
+          ? `原曲キー <b>${esc(s.key)}</b>・カポ ${s.capo||0} を付けて押さえる形なら、譜面は <b>${esc(target||'—')}</b> のはずです。`
+          : `譜面は鳴る音で見せる設定なので、カポに関係なく <b>${esc(target||'—')}</b> のはずです。`) : ''}
+        ${needs ? '<br><b>食い違っています。</b>カポを原曲キーに合わせるなら、下を押してください。'
                 : (s.key ? '<br>合っています。' : '')}</p>
       <button class="${needs?'act':'ghost'}" onclick="applyKeyToSheet()"
-        ${s.key && written ? '' : 'disabled'}>譜面を原曲キーに合わせる（移調する）</button>
-      <p class="hint" style="margin:7px 0 0">押すと、譜面のコードを <b>${esc(target||'—')}</b> に書き換えます。
-        押さないかぎり譜面は動きません。</p>
+        ${s.key && written && fit != null ? '' : 'disabled'}>カポを原曲キーに合わせる</button>
+      <p class="hint" style="margin:7px 0 0">${fit == null
+        ? '原曲キーと譜面の長調・短調が食い違っているので、カポを決められません。'
+        : `原曲キー <b>${esc(s.key)}</b> と譜面 <b>${esc(written)}</b> の差から、カポを <b>${fit ? fit : 'なし'}</b> にします。`
+          + (capoBaseOf(s) === 'play' ? '譜面のコードは動きません。' : '譜面は鳴る音（原曲キー）のまま見せます。')}</p>
     </div>`);
 }
 // 一覧の ♯／♭ の出し方を決める。譜面の書き方の設定と同じものを使う
@@ -1917,22 +1933,37 @@ function setKeySpell(v){
   openEditKeyPick();
   redrawKeyCard();
 }
-// 原曲キーとカポから決まる「譜面に書かれるべきキー」へ、譜面を移調する
+// 「合わせる」：原曲キーを知らずにカポ付きで書いた譜面に、あとから分かった原曲キーを合わせる。
+// 決める順番は ①原曲キー → ②カポ。原曲キーと譜面の差からカポを決める。譜面のコードは移調しない
+// （2026-12-04 三好さんの指示で変えた。以前は譜面のコードを移調していた）
+//   原曲キー A♭・譜面 G → カポ1
+// 「鳴る音」で見せているときは、決めたカポで譜面を鳴る音（原曲キー）に書き直して見せる
+function capoToMatch(s){
+  const sound = shiftKey(s.key, s.transpose || 0);
+  const written = writtenKeyOf(s);
+  if (!sound || !written) return null;
+  return capoFromKeys(sound, written);          // written を n 上げると原曲キー
+}
 function applyKeyToSheet(){
   const s = curEdit(); if (!s) return;
   const ta = curEditText(); if (!ta) return;
   const written = writtenKeyOf(s);
-  const target  = shiftKey(shiftKey(s.key, s.transpose || 0), -(s.capo || 0));
-  if (!written || !target){ alertShare('譜面のキーが読み取れませんでした'); return; }
-  const n = capoFromKeys(target, written);      // written を n 上げると target
+  const sound = shiftKey(s.key, s.transpose || 0);
+  if (!written || !sound){ alertShare('譜面のキーが読み取れませんでした'); return; }
+  const n = capoToMatch(s);
   if (n == null){ alertShare('長調と短調が食い違っています'); return; }
-  if (n === 0){ closePop(); alertShare('すでに合っています'); return; }
-  const up = n > 6 ? n - 12 : n;                // 近いほうへ寄せる
-  ta.value = retuneText(ta.value, up, s.acc === 'flat');
-  if (s === draft) draft.text = ta.value;
+  if (sameKeyName(written, sheetTargetKeyOf(s))){ closePop(); alertShare('すでに合っています'); return; }
+  s.capo = n;
+  s.textCapo = n;
+  if (capoBaseOf(s) === 'sound' && n){
+    const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(sound);
+    ta.value = retuneText(ta.value, n, pref);
+    if (s === draft) draft.text = ta.value;
+  }
   closePop();
   redrawKeyCard();
-  alertShare('譜面を ' + written + ' から ' + target + ' に移しました');
+  alertShare(n ? '譜面は ' + written + ' の形なので、カポを ' + n + ' にしました'
+               : '譜面は原曲キーのままなので、カポなしにしました');
 }
 function openEditCapoPick(){
   const s = curEdit(); if (!s) return;
@@ -1945,12 +1976,12 @@ function openEditCapoPick(){
   const playMode = capoBaseOf(s) === 'play';
   popPick('カポを選ぶ',
     playMode ? '選ぶと、譜面のコードもその押さえ方に書き換えます。鳴る音は変わりません。'
-             : 'この譜面はカポなしの鳴る音で書いてあるので、譜面の文字は動きません。',
+             : '譜面は鳴る音（原曲キー）で見せているので、カポを変えても譜面の文字は動きません。',
     `<div class="picker kp"><span class="kprow">${[0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
      <p class="hint">下に出ているのは、そのカポで押さえるキーです。枠の色が付いているのが押さえやすい形です。<br>
        ${playMode
-         ? '譜面の文字を動かしたくないときは、先に「譜面の音」を<b>カポなしの鳴る音</b>に切り替えてください。'
-         : '譜面の文字も一緒に動かしたいときは、「譜面の音」を<b>カポを付けて押さえる形</b>にしてください。'}</p>`);
+         ? '譜面を原曲キーのまま見たいときは、「譜面の音」を<b>カポなしの鳴る音</b>に切り替えてください。'
+         : '押さえる形で見たいときは、「譜面の音」を<b>カポを付けて押さえる形</b>にしてください。'}</p>`);
 }
 // キーを選ぶ（鳴る音のキー。コード譜の文字は動かさない）
 // いま譜面の文字に書かれているキー（＝押さえる形のキー）を見る
@@ -1959,7 +1990,21 @@ function writtenKeyOf(s){
   const text = ta ? ta.value : ((s && s.text) || '');
   if (!String(text).trim()) return '';
   const p = parseSheet(text);
-  return p.key || '';
+  const k = p.key || '';
+  if (!k) return '';
+  // キーの見当は ♯ の名前で出てくるので、譜面の書き方に合わせて名前だけ直す（G# → A♭）。
+  // 曲に ♯／♭ の指定があればそれに従い、無ければ譜面のコードに多いほうに合わせる
+  let flat;
+  if (s && s.acc === 'flat') flat = true;
+  else if (s && s.acc === 'sharp') flat = false;
+  else {
+    const fl = (String(text).match(/(^|[\s/／(])[A-G][b♭]/gm) || []).length;
+    const sh = (String(text).match(/(^|[\s/／(])[A-G][#♯]/gm) || []).length;
+    flat = fl > sh;
+  }
+  const r = respellChord(k, flat);
+  // 原曲キーのボタンと同じく、全角の ♯ ♭ で見せる
+  return r.replace(/^([A-G])b/, '$1♭').replace(/^([A-G])#/, '$1♯');
 }
 // 原曲キーと、譜面に書いてあるキーの差がカポ。F で鳴る曲が D で書いてあれば 3
 function capoFromKeys(sound, written){
@@ -1988,7 +2033,8 @@ function setEditKey(k){
 function setEditCapo(n){
   const s = curEdit(); if (!s) return;
   const ta = curEditText();
-  const from = parseInt(s.capo, 10) || 0, to = Math.max(0, Math.min(12, n));
+  // 譜面の文字は「書いたときのカポ」用。曲の画面でカポだけ動かしたあとでも、そこから移す
+  const from = textCapoOf(s), to = Math.max(0, Math.min(12, n));
   if (ta && capoBaseOf(s) === 'play' && from !== to){
     const sound = shiftKey(s.key, s.transpose || 0);
     const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false
@@ -1997,7 +2043,7 @@ function setEditCapo(n){
     if (s === draft) draft.text = ta.value;
   }
   s.capo = to;
-  s.textCapo = capoBaseOf(s) === 'play' ? to : 0;
+  s.textCapo = to;
   closePop();
   redrawKeyCard();
 }
@@ -2750,7 +2796,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-10b';
+const APP_BUILD = 'V261204-10c';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -5426,7 +5472,7 @@ function drawPalette(){
   const s = curEdit(); if (!s) return;
   // 打ち込むのは押さえる形なので、その形のキーで候補を出す
   const sound = shiftKey(s.key, s.transpose || 0);
-  const forPalette = capoBaseOf(s) === 'play' ? shiftKey(sound, -(s.capo || 0)) : sound;
+  const forPalette = sheetTargetKeyOf(s);
   const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : undefined;
   const {main, extra} = paletteFor(forPalette || s.key, pref);
   const mine = s.myChord || '';
@@ -5665,8 +5711,25 @@ function setCapoBase(v){
   const s = curEdit(); if (!s) return;
   const next = v === 'sound' ? 'sound' : 'play';
   if (capoBaseOf(s) === next) return;
+  // 譜面の音は「どちらで見せるか」の切り替え。鳴る音は変えずに、譜面の文字を書き換える
+  //   押さえる形（カポ1で G）⇄ 鳴る音（A♭）
+  // 以前は文字を動かさず「この譜面は何で書いてあるか」の指定だけだったので、
+  // 切り替えても譜面が変わらず、食い違いが出ていた（2026-12-04 三好さんの報告で直した）
+  const ta = curEditText();
+  const capoN = parseInt(s.capo, 10) || 0;
+  const fromCapo = textCapoOf(s);                       // いまの文字が何カポ用か
+  const toCapo   = capoN;                               // 切り替えたあとは今のカポに合わせる
+  const sound = shiftKey(s.key, s.transpose || 0);
+  // 押さえる形 → 鳴る音 は fromCapo ぶん上げる。鳴る音 → 押さえる形 は今のカポぶん下げる
+  const up = next === 'sound' ? fromCapo : -toCapo;
+  if (ta && up){
+    const goal = next === 'sound' ? sound : shiftKey(sound, -toCapo);
+    const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(goal);
+    ta.value = retuneText(ta.value, up, pref);
+    if (s === draft) draft.text = ta.value;
+  }
   s.capoBase = next;
-  s.textCapo = next === 'play' ? (parseInt(s.capo, 10) || 0) : 0;
+  s.textCapo = toCapo;
   redrawKeyCard();
 }
 
