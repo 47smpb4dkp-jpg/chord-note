@@ -433,6 +433,39 @@ function check(group, name, pass, detail){
   check('P','編集を開き直したら、保存済みの譜面から始まる', pp.開き直しは保存済みから);
   check('P','「戻る」で取り消せば元の譜面に戻る', pp.取り消しは元どおり);
 
+  console.log('\n【Q】「コードを入れる」の候補は、原曲キーの ♯／♭ の指定に従う（2026-12-04 追加）');
+  // 三好さんの報告：原曲キーで「♭ で表示」にしても、コードを入れる欄が ♭ で出てこなかった。
+  // 候補を作る paletteFor が指定を見ておらず、E♭ の全角 ♭ も読めずに E のキーで出していた
+  const qq = await p.evaluate(()=>{
+    const t='D#      G#\nあさのひかり\n';
+    const s=parseSheet(t); Object.assign(s,{id:'q',title:'Q',artist:'A',text:t,bpm:100,key:'D♯',capo:0,
+      folder:'A',transpose:0,v:2,sv:2,acc:'sharp'});
+    songs=[s]; playlists=[]; openSong=null; editing=null; render(); editSong('q');
+    const pal=()=>[...document.querySelectorAll('#palette button.pk')].map(b=>b.textContent);
+    const o={};
+    o.sharp=pal();
+    setKeySpell('flat');
+    o.flat=pal(); o.keyFlat=songs[0].key; o.textFlat=document.getElementById('eText').value;
+    setKeySpell('sharp');
+    o.back=pal(); o.keyBack=songs[0].key;
+    closePop(); cancelEdit();
+    o.fullFlat = paletteFor('E♭', true).main;          // 全角の ♭ を読む
+    o.fullSharpKeyFlatPref = paletteFor('D♯', true).main;
+    o.fSharp = paletteFor('F', false).main;            // ♯ を選んだら F でも A# で出す
+    o.fAuto  = paletteFor('F').main;                   // 指定なしは今までどおりキーで決める
+    o.gAuto  = paletteFor('G').main;
+    return o;
+  });
+  const noSharp = a => a.length && a.every(x=>!/[#♯]/.test(x));
+  const noFlat  = a => a.length && a.every(x=>!/^[A-G][b♭]/.test(x));
+  check('Q','「♭ で表示」にすると、コードを入れる候補が ♭ で出る', noSharp(qq.flat) && qq.flat.includes('Eb') && qq.flat.includes('Ab'));
+  check('Q','「♯ で表示」なら ♯ で出る', noFlat(qq.sharp) && qq.sharp.includes('D#') && noFlat(qq.back));
+  check('Q','原曲キーの書き方も一緒にそろう（D♯ ⇄ E♭）', qq.keyFlat==='E♭' && qq.keyBack==='D♯');
+  check('Q','譜面のコードも ♭ に書き換わる（従来どおり）', /^Eb\s+Ab/.test(qq.textFlat));
+  check('Q','E♭ のような全角の ♭ のキーを、E と読み違えない', qq.fullFlat[0]==='Eb' && qq.fullSharpKeyFlatPref[0]==='Eb');
+  check('Q','♯ を選んだ曲は、F のキーでも A# で出す', qq.fSharp.includes('A#') && !qq.fSharp.includes('Bb'));
+  check('Q','指定なしの曲は今までどおり（F は Bb・G は F#dim）', qq.fAuto.includes('Bb') && qq.gAuto.includes('F#dim'));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

@@ -1905,6 +1905,8 @@ function openEditKeyPick(){
 function setKeySpell(v){
   const s = curEdit(); if (!s) return;
   if (v === 'flat') s.acc = 'flat'; else s.acc = 'sharp';
+  // 原曲キーの書き方もそろえる（D♯ ⇄ E♭）。音の高さは変わらない
+  if (String(s.key||'').trim()) s.key = respellChord(String(s.key).trim(), v === 'flat');
   const ta = curEditText();
   if (ta){
     const pos = ta.selectionStart;
@@ -2748,7 +2750,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-01';
+const APP_BUILD = 'V261204-10';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -5329,14 +5331,18 @@ function withVersions(items){
 }
 
 // そのキーでよく使うコードを並べる
-function paletteFor(keyStr){
-  const m = String(keyStr||'C').trim().match(/^([A-G][#b]?)\s*(m|min|minor)?/i);
+// flatPref: true＝♭ で出す / false＝♯ で出す / 省略＝キーから決める。
+// 原曲キーの「♯ で表示／♭ で表示」を選んだ曲は、その指定に従う（2026-12-04 三好さんの報告で直した。
+// 以前は指定を見ず、しかも E♭ のような全角の ♭ を読めずに E のキーで候補を出していた）
+function paletteFor(keyStr, flatPref){
+  const m = normTok(String(keyStr||'C').trim()).match(/^([A-G][#b]?)\s*(m|min|minor)?/i);
   const root = m ? (FLATEQ[m[1]] || m[1]) : 'C';
   const minor = !!(m && m[2]);
   const r = pc(root); if (r < 0) return {main:['C','Dm','Em','F','G','Am'], extra:[]};
   // フラット系のキーは ♭ 表記で出す
   const FLATN = {1:'Db', 3:'Eb', 6:'Gb', 8:'Ab', 10:'Bb'};
-  const useFlat = /b/.test(m ? m[1] : '') ||
+  const useFlat = (flatPref === true || flatPref === false) ? flatPref :
+    /b/.test(m ? m[1] : '') ||
     (!minor && [5,10,3,8,1].includes(r)) || (minor && [2,7,0,5,10].includes(r));
   const name = n => { const i = (r + n + 12) % 12;
     return (useFlat && FLATN[i]) ? FLATN[i] : SHARP[i]; };
@@ -5408,7 +5414,8 @@ function drawPalette(){
   // 打ち込むのは押さえる形なので、その形のキーで候補を出す
   const sound = shiftKey(s.key, s.transpose || 0);
   const forPalette = capoBaseOf(s) === 'play' ? shiftKey(sound, -(s.capo || 0)) : sound;
-  const {main, extra} = paletteFor(forPalette || s.key);
+  const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : undefined;
+  const {main, extra} = paletteFor(forPalette || s.key, pref);
   const mine = s.myChord || '';
   box.innerHTML =
     main.map(c=>`<button class="pk" onclick="insertChord('${c}')">${esc(c)}</button>`).join('') +
