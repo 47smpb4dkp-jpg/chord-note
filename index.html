@@ -807,7 +807,8 @@ const CHORD_SUFFIX = [
   '6/9','69','13','11','9','7','6','5','4','3','2',
   'b13','-13','#11','+11','b11','b9','-9','#9','+9','b5','-5','#5','+5',
   'maj','Maj','MAJ','M','+','-',
-  '(',')',' '
+  // 「,」は Bm7(9,11) のようにテンションを並べる書き方用（2026-12-04 追加）
+  '(',')',' ',','
 ].sort((a,b)=>b.length - a.length);
 
 // コード名として読めるか
@@ -2106,6 +2107,40 @@ const SHAPES = {
   'Bb':[[-1,1,3,3,3,1]], 'Bbmaj7':[[-1,1,3,2,3,1]],
   'C#m':[[-1,4,6,6,5,4]], 'C#7':[[-1,4,3,4,2,4]], 'G#m':[[4,6,6,4,4,4]],
 };
+// ---- 響きのきれいな開放弦コード（キーごとの4つの流れ） ----
+// 2026-12-04 三好さんの指定で追加。出典：渡部絢也「神秘的・幻想的・退廃的・エモいギターコード進行集」
+// https://watanabejunya.com/fantastic-guitar-chord/ の TAB 譜を読み取ったもの（[6弦→1弦]、-1=ミュート）。
+// 括弧で別の弾き方が書いてあるところは、括弧の外（基本の形）を入れた
+const OPEN_VOICINGS = [
+  {key:'C',   list:[['Fmaj7(#11)',[1,3,3,2,0,0]], ['G6',[3,5,5,4,0,0]], ['Amadd9',[-1,0,7,5,0,0]], ['Cmaj7(13)',[-1,3,2,2,0,0]]]},
+  {key:'Am',  list:[['Fmaj7(#11)',[-1,8,7,9,0,0]], ['Cmaj7(13)',[8,-1,7,9,0,0]], ['Em7',[-1,7,5,7,0,0]], ['Amadd9',[-1,0,7,5,0,0]]]},
+  {key:'G',   list:[['Cadd9(#11)',[-1,3,4,0,3,0]], ['Bm(11,b13)',[-1,2,4,0,3,0]], ['A7sus4(13)',[-1,0,4,0,3,0]], ['Gmaj7(13)',[3,-1,4,0,3,0]]]},
+  {key:'Em',  list:[['Am7',[-1,0,2,0,1,0]], ['Bm7',[-1,2,4,2,3,2]], ['Bm7(11)/E',[0,-1,2,2,3,0]], ['E7',[0,2,0,1,0,0]]]},
+  {key:'D',   list:[['Dadd9(11)',[-1,5,7,0,7,0]], ['A7(13)',[5,-1,7,0,7,0]], ['F#m7',[2,-1,2,2,2,0]], ['G6(9)',[3,-1,0,2,0,0]]]},
+  {key:'Bm',  list:[['Em7(9)',[0,-1,4,0,3,0]], ['Bm7(9,11)',[-1,2,0,2,2,0]], ['F#m7(11)',[2,-1,2,2,0,0]], ['G6(9)',[3,-1,0,2,0,0]]]},
+  {key:'A',   list:[['Dmaj7(9,13)',[-1,5,7,6,0,0]], ['Aadd9',[-1,0,7,6,0,0]], ['Bm7(9,11)',[-1,2,0,2,2,0]], ['F#m7(9)',[-1,-1,4,6,5,4]]]},
+  {key:'F#m', list:[['Aadd9/F#',[2,-1,2,2,0,0]], ['Aadd9/E',[0,-1,2,2,0,0]], ['D6(9)',[-1,-1,0,2,0,0]], ['Aadd9/C#',[-1,4,-1,2,0,0]]]},
+  {key:'E',   list:[['Aadd9(#11)',[-1,0,9,8,0,0]], ['Aadd9',[-1,0,7,6,0,0]], ['G#m(b13)',[4,-1,4,4,4,0]], ['Badd11',[-1,2,4,4,4,0]]]},
+  {key:'C#m', list:[['F#m7(11)/C#',[-1,4,4,2,0,0]], ['G#m(b13)/D#',[-1,6,6,4,0,0]], ['Amaj7',[5,-1,6,6,5,0]], ['G#m7(b13)',[4,-1,4,4,4,0]]]},
+  {key:'F',   list:[['Dm7(9)',[-1,-1,0,5,6,0]], ['Bb(9,#11)',[6,-1,-1,5,6,0]], ['Gm7(11,13)',[-1,-1,5,5,6,0]], ['Fmaj7',[-1,-1,3,5,6,5]]]},
+  {key:'Dm',  list:[['Dm7(9)',[-1,5,3,5,5,-1]], ['Bbadd9',[-1,1,3,3,1,1]], ['Gm7(13)',[3,-1,3,3,3,0]], ['A7(b13)',[-1,0,2,0,2,1]]]},
+];
+// コード名を比べるための形にそろえる（全角・♭♯・「onX」→「/X」）
+function voicingKey(name){
+  return normTok(String(name||'').trim()).replace(/\s+/g,'').replace(/on([A-G][#b]?)$/i, '/$1');
+}
+// コード名から、マイコードとこの一覧に入っている押さえ方を探す（押したときに先に出す）
+function namedVoicings(name){
+  const k = voicingKey(name);
+  const out = [], seen = new Set();
+  const add = (frets, label)=>{ const s = frets.join(','); if (seen.has(s)) return; seen.add(s); out.push({frets, label}); };
+  (typeof myChords !== 'undefined' ? myChords : []).forEach(m=>{
+    if (m.frets && voicingKey(m.name) === k) add(m.frets, '自分の押さえ方');
+  });
+  OPEN_VOICINGS.forEach(g=>g.list.forEach(([n, f])=>{ if (voicingKey(n) === k) add(f, '響きのきれいな形'); }));
+  return out;
+}
+
 // 可動フォーム: 6弦ルート(E型) / 5弦ルート(A型)。開放形を基準に、ルート位置ぶん平行移動する
 const EFORM = {'':[0,2,2,1,0,0],'m':[0,2,2,0,0,0],'7':[0,2,0,1,0,0],'m7':[0,2,0,0,0,0],
   'mM7':[0,2,1,0,0,0],'m7b5':[0,1,2,0,3,0],'dim':[0,1,2,0,2,0],
@@ -2878,7 +2913,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-11';
+const APP_BUILD = 'V261204-12';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -5138,6 +5173,14 @@ function renderInner(){
           <b>${esc(x.ex.replace('C', pickRoot))}</b><i>${esc(x.label)}</i></button>`).join('') + `</div>
       <div class="secthead" style="margin-top:20px">押さえ方</div>
       <div id="shapeOut"></div>
+      <div class="card" style="margin-top:22px">
+        <h2>響きのきれいな開放弦コード</h2>
+        <p class="sub">開放弦を鳴らしたままにする、幻想的な響きの押さえ方です。キーごとに4つ、この順に弾くとつながります。
+          <a href="https://watanabejunya.com/fantastic-guitar-chord/" target="_blank" rel="noopener">出典：渡部絢也さんの記事</a></p>
+        <div class="picker" id="openKeyPick">${OPEN_VOICINGS.map(g=>
+          `<button class="pk${g.key===openVoicingKey?' on':''}" onclick="setOpenVoicingKey('${g.key}')">Key ${esc(g.key)}</button>`).join('')}</div>
+        <div id="openVoicingOut" style="margin-top:12px"></div>
+      </div>
       ${(isViewer && !myChords.length) ? '' : `
       <div class="card" style="margin-top:22px">
         <h2>マイコード</h2>
@@ -5152,8 +5195,40 @@ function renderInner(){
       </div>`}`;
     view.appendChild(d);
     drawShapes();
+    drawOpenVoicings();
     drawMyChords();
   }
+}
+
+// 「響きのきれいな開放弦コード」のキーを選んで、4つの押さえ方を並べる
+var openVoicingKey = 'C';   // 画面を作る前に読まれても困らないよう var にしてある
+function setOpenVoicingKey(k){
+  openVoicingKey = k;
+  document.querySelectorAll('#openKeyPick .pk').forEach(b=>b.classList.toggle('on', b.textContent.trim() === 'Key ' + k));
+  drawOpenVoicings();
+}
+function drawOpenVoicings(){
+  const box = document.getElementById('openVoicingOut');
+  if (!box) return;
+  const g = OPEN_VOICINGS.find(x=>x.key === openVoicingKey) || OPEN_VOICINGS[0];
+  box.innerHTML = `<div class="dgrid">` + g.list.map(([n, f], i)=>`<div class="dcard">
+      <div class="dn">${i + 1}. ${esc(n)}</div>${diagramSVG(f)}
+      <div class="dl">${f.map(x=>x < 0 ? '×' : x).join(' ')}</div>
+      ${isViewer ? '' : `<button class="mini" style="margin-top:7px"
+        onclick="keepVoicing('${esc(g.key)}', ${i})">マイコードに入れる</button>`}
+    </div>`).join('') + `</div>`;
+}
+// 押さえ方ごとマイコードに入れる（編集画面の変換候補にも出るようになる）
+function keepVoicing(key, i){
+  if (isViewer) return;
+  const g = OPEN_VOICINGS.find(x=>x.key === key); if (!g || !g.list[i]) return;
+  const [name, frets] = g.list[i];
+  if (myChords.some(m=>m.name === name && m.frets && m.frets.join(',') === frets.join(','))){
+    alertShare('すでに登録済みです'); return;
+  }
+  myChords.push({name, frets:[...frets], note:'響きのきれいな開放弦コード（Key ' + key + '）'});
+  persistMeta(); drawMyChords();
+  alertShare(`${name} をマイコードに入れました`);
 }
 
 /* ============ 8. 操作 ============ */
@@ -7419,7 +7494,10 @@ function drawShapes(){
 
 function showChord(name){
   const sp = splitChord(name);
-  const list = sp ? buildShapes(sp.root, sp.qual) : [];
+  // マイコードと「響きのきれいな開放弦コード」に同じ名前の押さえ方があれば、それを先に出す
+  const named = namedVoicings(name);
+  const seen = new Set(named.map(o=>o.frets.join(',')));
+  const list = named.concat((sp ? buildShapes(sp.root, sp.qual) : []).filter(o=>!seen.has(o.frets.join(','))));
   document.getElementById('popName').textContent = name;
   document.getElementById('popDesc').textContent = list.length
     ? '押さえやすい形から順に並べています。' : 'この形はまだ入っていません。';

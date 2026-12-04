@@ -673,6 +673,62 @@ function check(group, name, pass, detail){
   check('U','歌詞の行では候補を出さない', uu.lyricHidden);
   check('U','行のとちゅうの打ちかけ（C#）にも候補を出す', uu.midSug.join(' ')==='C#m7-5', uu.midSug.join(' '));
 
+  console.log('\n【V】響きのきれいな開放弦コード（キーごとの4つの流れ）（2026-12-04 追加）');
+  const vv = await p.evaluate(()=>{
+    const o={};
+    o.keys = OPEN_VOICINGS.map(g=>g.key+':'+g.list.length);
+    // 読み取りの確かめ：コード名の根音（分数ならベース音も）が、実際に鳴る音に入っているか
+    const OPEN=[4,9,2,7,11,4];
+    o.bad=[];
+    OPEN_VOICINGS.forEach(g=>g.list.forEach(([n,f])=>{
+      const notes=new Set(f.map((x,i)=>x<0?null:(OPEN[i]+x)%12).filter(x=>x!=null));
+      const t=normTok(n); const m=/^([A-G][#b]?)/.exec(t); const sl=/\/([A-G][#b]?)$/.exec(t);
+      // 分数コードは根音を省くことがある（Bm7(11)/E は5弦をミュートして B を鳴らさない。記事のとおり）ので、ベース音だけ見る
+      if (sl ? !notes.has(pc(sl[1])) : !notes.has(pc(m[1]))) o.bad.push(g.key+' '+n);
+      if (f.length!==6) o.bad.push(g.key+' '+n+' 弦の数');
+      if (sl){ const low=f.findIndex(x=>x>=0); if ((OPEN[low]+f[low])%12!==pc(sl[1])) o.bad.push(g.key+' '+n+' ベースが一番低くない'); }
+    }));
+    o.chordNames = OPEN_VOICINGS.flatMap(g=>g.list.map(([n])=>n)).filter(n=>!isChordName(normTok(n)));
+    // コード表に出る
+    myChords=[]; openSong=null; editing=null; tab='ch'; render();
+    o.btns = document.querySelectorAll('#openKeyPick .pk').length;
+    o.cardsC = [...document.querySelectorAll('#openVoicingOut .dn')].map(e=>e.textContent);
+    setOpenVoicingKey('Dm');
+    o.cardsDm = [...document.querySelectorAll('#openVoicingOut .dn')].map(e=>e.textContent);
+    o.onDm = [...document.querySelectorAll('#openKeyPick .pk.on')].map(e=>e.textContent.trim());
+    // マイコードに入れると、押さえ方ごと入る
+    setOpenVoicingKey('C'); keepVoicing('C',0);
+    o.mine = JSON.stringify(myChords[0]);
+    keepVoicing('C',0); o.mineCount = myChords.length;
+    // 譜面でそのコード名を押すと、この押さえ方が先に出る
+    showChord('Fmaj7(#11)');
+    o.popFirst = (document.querySelector('#popGrid .dl')||{}).textContent;
+    o.popCount = document.querySelectorAll('#popGrid .dcard').length;
+    closePop();
+    showChord('G6(9)'); o.g69 = (document.querySelector('#popGrid .dl')||{}).textContent; closePop();
+    showChord('Aadd9onF#'); o.onForm = (document.querySelector('#popGrid .dl')||{}).textContent; closePop();
+    // 編集画面で F と打つと変換候補に出る
+    const t='F\nあさのひかり\n';
+    const s=parseSheet(t); Object.assign(s,{id:'v',title:'v',artist:'A',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2});
+    songs=[s]; playlists=[]; tab='list'; render(); editSong('v');
+    const ta=document.getElementById('eText'); ta.selectionStart=ta.selectionEnd=1; chordSuggest();
+    o.sug=[...document.querySelectorAll('#chordSuggest button')].map(b=>b.textContent);
+    // テンションを並べた書き方を、コードとして読む
+    o.tension = ['Bm7(9,11)','Bb(9,#11)','Gm7(11,13)'].map(n=>isChordName(n));
+    o.tensionLine = lineKind('Bm7(9,11)   Gm7(11,13)');
+    cancelEdit(); myChords=[];
+    return o;
+  });
+  check('V','12のキー、それぞれ4つの押さえ方が入っている', vv.keys.length===12 && vv.keys.every(k=>/:4$/.test(k)), vv.keys.join(' '));
+  check('V','読み取った押さえ方は、どれもコード名の根音（分数ならベース音）が鳴る', vv.bad.length===0, vv.bad.join('、'));
+  check('V','コード名はどれもコードとして読める', vv.chordNames.length===0, vv.chordNames.join('、'));
+  check('V','コード表にキーのボタンが12個、選んだキーの4つが順に出る', vv.btns===12 && vv.cardsC[0]==='1. Fmaj7(#11)' && vv.cardsC.length===4, vv.cardsC.join(' / '));
+  check('V','キーを切り替えると中身とボタンの印が変わる', vv.cardsDm[0]==='1. Dm7(9)' && vv.onDm.join()==='Key Dm', vv.cardsDm.join(' / '));
+  check('V','「マイコードに入れる」で押さえ方ごと入る・二重には入らない', /"frets":\[1,3,3,2,0,0\]/.test(vv.mine) && vv.mineCount===1, vv.mine);
+  check('V','譜面でそのコード名を押すと、自分の／きれいな押さえ方が先に出る', vv.popFirst==='自分の押さえ方' && vv.g69==='響きのきれいな形' && vv.onForm==='響きのきれいな形', [vv.popFirst,vv.g69,vv.onForm].join(' / '));
+  check('V','マイコードに入れたものは、編集画面で F と打つと候補に出る', vv.sug.includes('Fmaj7(#11)'), vv.sug.join(' '));
+  check('V','Bm7(9,11) のようにテンションを並べた書き方もコードとして読む', vv.tension.every(Boolean) && vv.tensionLine==='chord', JSON.stringify(vv.tension)+' '+vv.tensionLine);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }
