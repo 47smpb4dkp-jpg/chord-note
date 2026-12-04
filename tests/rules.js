@@ -606,6 +606,73 @@ function check(group, name, pass, detail){
   check('T','曲の画面でカポ3にすると、表示は F（A♭ の3つ下）', await same(tt.songView,'F'), tt.songView);
   check('T','そのあと編集を開いても、コードを入れるは譜面の形（G♭）に合う', await same(T[5].pal, T[5].text), JSON.stringify(T[5]));
   check('T','編集でカポなしにすると、譜面が Ab に戻る（カポ3からではなく、書いたときのカポ2から移す）', T[6].text==='Ab' && T[6].pal==='Ab', JSON.stringify(T[6]));
+  console.log('\n【U】押さえ方からコード名を推測・11th/13th・マイコードを変換候補に（2026-12-04 追加）');
+  const uu = await p.evaluate(()=>{
+    const o={};
+    const g=f=>(guessChordNames(f)[0]||{}).name;
+    o.guess = {
+      C:g([-1,3,2,0,1,0]), Em:g([0,2,2,0,0,0]), Am7:g([-1,0,2,0,1,0]), G7:g([3,2,0,0,0,1]),
+      Cadd9:g([-1,3,2,0,3,0]), D:g([-1,-1,0,2,3,2]), F:g([1,3,3,2,1,1]), Bm7b5:g([-1,2,3,2,3,-1]),
+      E13:g([0,2,0,1,2,0]), A11:g([-1,0,0,0,2,0]), Am11:g([-1,0,0,0,1,0]), E7sus4:g([0,2,0,2,0,0]),
+      CoverG:g([3,3,2,0,1,0]), one:g([-1,-1,-1,-1,-1,0])};
+    o.alt = guessChordNames([3,2,0,0,0,0]).map(x=>x.name);   // G6 と Em7/G
+    o.split = ['C11','C13','Cm11','Am9','C7sus4'].map(n=>{ const s=splitChord(n); return s.root+'|'+s.qual; });
+    o.shapes = ['11','13','m11','7sus4','m9'].map(q=>[q, buildShapes('C',q).length, buildShapes('A',q).length]);
+    o.quals = QUALITIES.map(x=>x.q);
+    // 押さえ方を入れる画面：推測が出て、押すとコード名に入る。弦を動かしても打った名前は消えない
+    openFretEditor();
+    document.getElementById('fcName').value='かり'; fretDraft.name='かり';
+    fretDraft.frets=[-1,0,2,2,1,0]; drawFretEditor();
+    o.editorGuess = document.getElementById('fretGuess').innerText;
+    document.getElementById('fcName').value='かり2'; fretDraft.name='かり2';
+    bumpFret(5, 1);                     // 1弦を 0→1
+    o.nameKept = document.getElementById('fcName').value;
+    o.guessAfterBump = document.getElementById('fretGuess').innerText;
+    useFretGuess('Am'); o.picked = document.getElementById('fcName').value;
+    closePop();
+    // 「?」で仮登録したものに推測が出て、その名前に変えられる
+    myChords=[{name:'?', frets:[-1,0,2,2,1,0]}, {name:'Cadd9', frets:[-1,3,2,0,3,0]}, {name:'C#m7-5'}];
+    openSong=null; editing=null; tab='ch'; render(); drawMyChords();
+    const list = document.getElementById('myChordList');
+    o.myList = list ? list.innerText : '(なし)';
+    renameMyChord(0, 'Am'); o.renamed = myChords[0].name;
+    // 編集画面で打ちかけたら、マイコードが候補に出る
+    const t='C\nあさのひかり\n';
+    const s=parseSheet(t); Object.assign(s,{id:'u',title:'u',artist:'A',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2});
+    songs=[s]; playlists=[]; tab='list'; openSong=null; render(); editSong('u');
+    const ta=document.getElementById('eText');
+    ta.selectionStart=ta.selectionEnd=1; chordSuggest();
+    const box=document.getElementById('chordSuggest');
+    o.sugShown = !box.hidden; o.sug=[...box.querySelectorAll('button')].map(b=>b.textContent);
+    applyChordSuggest('Cadd9'); o.applied = ta.value.split('\n')[0];
+    o.afterHidden = box.hidden;
+    // 歌詞の行では出さない
+    ta.selectionStart=ta.selectionEnd=ta.value.indexOf('ひかり'); chordSuggest(); o.lyricHidden = box.hidden;
+    // 行のとちゅうでも、空白のあとの打ちかけを見る
+    ta.value='G  C#\nあさのひかり\n'; ta.selectionStart=ta.selectionEnd=5; chordSuggest();
+    o.midSug=[...box.querySelectorAll('button')].map(b=>b.textContent);
+    cancelEdit(); myChords=[];
+    return o;
+  });
+  const G = uu.guess;
+  check('U','よく使う形を正しく推測する（C Em Am7 G7 Cadd9 D F）',
+    G.C==='C' && G.Em==='Em' && G.Am7==='Am7' && G.G7==='G7' && G.Cadd9==='Cadd9' && G.D==='D' && G.F==='F', JSON.stringify(G));
+  check('U','11th・13th・7sus4・m7-5 も推測する', G.E13==='E13' && G.A11==='A11' && G.Am11==='Am11' && G.E7sus4==='E7sus4' && G.Bm7b5==='Bm7-5', JSON.stringify(G));
+  check('U','低い弦が根音でなければ分数で出す（C/G）', G.CoverG==='C/G', G.CoverG);
+  check('U','ほかの読み方も出す（G6 と Em7/G）', uu.alt[0]==='G6' && uu.alt.includes('Em7/G'), uu.alt.join(' '));
+  check('U','押さえる弦が1本だけなら推測しない', G.one===undefined);
+  check('U','C11・C13・Cm11・Am9・C7sus4 を、それぞれの種類として読む', uu.split.join(',')==='C|11,C|13,C|m11,A|m9,C|7sus4', uu.split.join(','));
+  check('U','コード表に 11th・13th などの押さえ方が出る', uu.shapes.every(x=>x[1]>0 && x[2]>0), JSON.stringify(uu.shapes));
+  check('U','コード表の種類に 11・13・m11・m9・7sus4 が入っている', ['11','13','m11','m9','7sus4'].every(q=>uu.quals.includes(q)));
+  check('U','押さえ方を入れる画面に、推測したコード名が出る', /Am/.test(uu.editorGuess), uu.editorGuess);
+  check('U','弦を動かしても、打っていたコード名は消えない／推測は出し直す', uu.nameKept==='かり2' && /FM7\/A/.test(uu.guessAfterBump), uu.nameKept+' / '+uu.guessAfterBump);
+  check('U','推測の候補を押すとコード名の欄に入る', uu.picked==='Am');
+  check('U','「?」で入れた押さえ方に推測が出て、その名前に変えられる', /推測: Am/.test(uu.myList) && uu.renamed==='Am', uu.myList.replace(/\s+/g,' '));
+  check('U','編集画面で C と打つと、マイコードの Cadd9・C#m7-5 が候補に出る', uu.sugShown && uu.sug.includes('Cadd9') && uu.sug.includes('C#m7-5'), uu.sug.join(' '));
+  check('U','候補を押すと、打ちかけの文字がそのコード名になる', uu.applied==='Cadd9' && uu.afterHidden, uu.applied);
+  check('U','歌詞の行では候補を出さない', uu.lyricHidden);
+  check('U','行のとちゅうの打ちかけ（C#）にも候補を出す', uu.midSug.join(' ')==='C#m7-5', uu.midSug.join(' '));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

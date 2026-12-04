@@ -1622,6 +1622,7 @@ function chordBarHtml(){
     ${headLine('コードを入れる', 'chordbar',
       '<span style="font-size:.72rem;color:var(--fg-dim)">コード譜のカーソルのところに入ります</span>')}
     <div class="picker cp" id="palette"></div>
+    <div class="picker cp" id="chordSuggest" hidden style="margin-top:6px"></div>
     ${headLine('自動で直す', 'tidysheet',
       '<span style="font-size:.72rem;color:var(--fg-dim)">コードの行だけを直します。歌詞は触りません</span>')}
     <div class="picker cp">
@@ -2109,11 +2110,15 @@ const SHAPES = {
 const EFORM = {'':[0,2,2,1,0,0],'m':[0,2,2,0,0,0],'7':[0,2,0,1,0,0],'m7':[0,2,0,0,0,0],
   'mM7':[0,2,1,0,0,0],'m7b5':[0,1,2,0,3,0],'dim':[0,1,2,0,2,0],
   'maj7':[0,2,1,1,0,0],'6':[0,2,2,1,2,0],'m6':[0,2,2,0,2,0],'sus4':[0,2,2,2,0,0],
-  'sus2':[0,2,4,4,0,0],'add9':[0,2,4,1,0,0],'9':[0,2,0,1,0,2],'aug':[0,3,2,1,1,0]};
+  'sus2':[0,2,4,4,0,0],'add9':[0,2,4,1,0,0],'9':[0,2,0,1,0,2],'aug':[0,3,2,1,1,0],
+  // 2026-12-04 追加（三好さんの要望：11th・13th）。E で E7sus4 / Em9 / E11 / Em11 / E13
+  '7sus4':[0,2,0,2,0,0],'m9':[0,2,0,0,0,2],'11':[0,0,0,2,0,0],'m11':[0,0,0,0,0,0],'13':[0,2,0,1,2,0]};
 const AFORM = {'':[-1,0,2,2,2,0],'m':[-1,0,2,2,1,0],'7':[-1,0,2,0,2,0],'m7':[-1,0,2,0,1,0],
   'maj7':[-1,0,2,1,2,0],'6':[-1,0,2,2,2,2],'m6':[-1,0,2,2,1,2],'sus4':[-1,0,2,2,3,0],
   'sus2':[-1,0,2,2,0,0],'add9':[-1,0,2,4,2,0],'9':[-1,0,2,4,2,3],'aug':[-1,0,3,2,2,1],
-  'm7b5':[-1,0,1,2,1,3],'dim':[-1,0,1,2,1,2],'mM7':[-1,0,2,1,1,0]};
+  'm7b5':[-1,0,1,2,1,3],'dim':[-1,0,1,2,1,2],'mM7':[-1,0,2,1,1,0],
+  // 2026-12-04 追加。A で A7sus4 / A11 / Am11 / A13
+  '7sus4':[-1,0,2,0,3,0],'11':[-1,0,0,0,2,0],'m11':[-1,0,0,0,1,0],'13':[-1,0,-1,0,2,2]};
 
 // 4弦ルート（D型）。低い弦は鳴らさない
 const DFORM = {'':[-1,-1,0,2,3,2],'m':[-1,-1,0,2,3,1],'7':[-1,-1,0,2,1,2],
@@ -2134,6 +2139,11 @@ const QUALITIES = [
   {q:'sus2', label:'サスツー', ex:'Csus2'},
   {q:'add9', label:'アドナイン', ex:'Cadd9'},
   {q:'9',    label:'ナインス', ex:'C9'},
+  {q:'m9',   label:'マイナーナインス', ex:'Cm9'},
+  {q:'7sus4',label:'セブンスサスフォー', ex:'C7sus4'},
+  {q:'11',   label:'イレブンス', ex:'C11'},
+  {q:'m11',  label:'マイナーイレブンス', ex:'Cm11'},
+  {q:'13',   label:'サーティーンス', ex:'C13'},
   {q:'m7b5', label:'マイナーセブンフラットファイブ', ex:'Cm7-5'},
   {q:'mM7',  label:'マイナーメジャーセブンス', ex:'CmM7'},
   {q:'dim',  label:'ディミニッシュ', ex:'Cdim'},
@@ -2212,16 +2222,88 @@ function splitChord(name){
   const MAP = {
     'M7':'maj7','Maj7':'maj7','MAJ7':'maj7','MA7':'maj7','maj7':'maj7',
     'M9':'maj7','maj9':'maj7','Maj9':'maj7',
-    'min7':'m7','min':'m','min6':'m6','min9':'m7',
+    'min7':'m7','min':'m','min6':'m6','min9':'m9','min11':'m11',
     'mM7':'mM7','mMaj7':'mM7','mmaj7':'mM7','minmaj7':'mM7','minMaj7':'mM7','mM':'mM7',
     'm7-5':'m7b5','m7b5':'m7b5','mb5':'m7b5','ø':'m7b5','ø7':'m7b5','hdim':'m7b5',
     'dim7':'dim','°':'dim','°7':'dim',
     '+':'aug','+5':'aug','aug5':'aug',
     'sus':'sus4','69':'6','6/9':'6',
-    'm11':'m7','m13':'m7','11':'9','13':'9','M11':'maj7','M13':'maj7'
+    // 11th・13th は 2026-12-04 から自分の形を持つ（以前は 9 や m7 の形で代用していた）
+    'm13':'m11','M11':'maj7','M13':'maj7','sus47':'7sus4','7sus':'7sus4'
   };
   if (MAP[q]) q = MAP[q];
   return {root: FLATEQ[m[1]] || m[1], qual: q};
+}
+
+// ---- 押さえ方からコード名を推測する（2026-12-04 三好さんの要望） ----
+// 6弦→1弦の開放弦（E A D G B E）にフレットを足して鳴る音を出し、
+// 「根音からの距離」の組み合わせを、下の型と突き合わせる。
+//   need … 必ず入っている音 / opt … 入っていても入っていなくてもよい音（5度は省略されやすい）
+// 入っている音がすべて need か opt のどれかに当たる型だけを候補にする
+const OPEN_PC = [4, 9, 2, 7, 11, 4];
+const GUESS_TYPES = [
+  {q:'',      need:[0,4],        opt:[7]},
+  {q:'m',     need:[0,3],        opt:[7]},
+  {q:'7',     need:[0,4,10],     opt:[7]},
+  {q:'m7',    need:[0,3,10],     opt:[7]},
+  {q:'maj7',  need:[0,4,11],     opt:[7]},
+  {q:'6',     need:[0,4,9],      opt:[7]},
+  {q:'m6',    need:[0,3,9],      opt:[7]},
+  {q:'sus4',  need:[0,5,7],      opt:[]},
+  {q:'sus2',  need:[0,2,7],      opt:[]},
+  {q:'7sus4', need:[0,5,10],     opt:[7]},
+  {q:'add9',  need:[0,2,4],      opt:[7]},
+  {q:'madd9', need:[0,2,3],      opt:[7]},
+  {q:'9',     need:[0,2,4,10],   opt:[7]},
+  {q:'m9',    need:[0,2,3,10],   opt:[7]},
+  {q:'maj9',  need:[0,2,4,11],   opt:[7]},
+  {q:'11',    need:[0,5,10],     opt:[2,4,7]},
+  {q:'m11',   need:[0,3,5,10],   opt:[2,7]},
+  {q:'13',    need:[0,4,9,10],   opt:[2,7]},
+  {q:'m7b5',  need:[0,3,6,10],   opt:[]},
+  {q:'mM7',   need:[0,3,11],     opt:[7]},
+  {q:'dim',   need:[0,3,6],      opt:[]},
+  {q:'dim7',  need:[0,3,6,9],    opt:[]},
+  {q:'aug',   need:[0,4,8],      opt:[]},
+  {q:'5',     need:[0,7],        opt:[]},
+];
+// 画面に出すときの書き方（コード表の書き方にそろえる）
+const QUAL_LABEL = {maj7:'M7', maj9:'M9', m7b5:'m7-5', madd9:'m(add9)'};
+function qualLabel(q){ return QUAL_LABEL[q] != null ? QUAL_LABEL[q] : q; }
+// 推測の結果を出す欄。pick を渡すと、候補を押したときに呼ぶ
+function guessHtml(frets, pickFn){
+  const list = guessChordNames(frets).slice(0, 4);
+  if (!list.length) return '<p class="hint" style="margin:6px 0 0">押さえる弦を2本以上にすると、コード名を推測します。</p>';
+  return `<p class="hint" style="margin:6px 0 4px">この押さえ方は <b>${esc(list[0].name)}</b> だと思います。`
+    + (list.length > 1 ? `ほかの読み方：${list.slice(1).map(o=>esc(o.name)).join('、')}` : '') + `</p>`
+    + (pickFn ? `<div class="picker" style="gap:6px">${list.map(o=>
+        `<button class="pk sub" onclick="${pickFn}('${esc(o.name).replace(/'/g,'&#39;')}')">${esc(o.name)} にする</button>`).join('')}</div>` : '');
+}
+// 押さえ方 → 候補（よさそうな順）。[{name, root, q, bass}]
+function guessChordNames(frets, flat){
+  const sounding = [];
+  (frets || []).forEach((f, i)=>{ if (f >= 0) sounding.push((OPEN_PC[i] + f) % 12); });
+  if (sounding.length < 2) return [];
+  const bass = sounding[0];                       // いちばん低い弦の音
+  const pcs = [...new Set(sounding)];
+  const nm = i => (flat && FLATNAME[i]) ? FLATNAME[i] : SHARP[i];
+  const out = [];
+  for (const root of pcs){
+    const S = new Set(pcs.map(x=>(x - root + 12) % 12));
+    GUESS_TYPES.forEach((t, order)=>{
+      if (!t.need.every(x=>S.has(x))) return;
+      const ok = new Set([...t.need, ...t.opt]);
+      if (![...S].every(x=>ok.has(x))) return;
+      // 低い弦が根音のものを先に。型は上の並び（簡単なもの）を先に。省いた音が少ないほど先
+      const missing = t.opt.filter(x=>!S.has(x)).length;
+      const score = (root === bass ? 100 : 0) - order - missing * 0.5;
+      const name = nm(root) + qualLabel(t.q) + (root === bass ? '' : '/' + nm(bass));
+      out.push({name, root:nm(root), q:t.q, bass:nm(bass), score});
+    });
+  }
+  out.sort((a,b)=>b.score - a.score);
+  const seen = new Set();
+  return out.filter(o=>!seen.has(o.name) && seen.add(o.name));
 }
 
 function diagramSVG(frets){
@@ -2796,7 +2878,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-10c';
+const APP_BUILD = 'V261204-11';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -4558,7 +4640,7 @@ function renderInner(){
       <div class="split">
         <div class="card sp-a">
           <h2>コード譜</h2>
-          <textarea id="eText" data-for="${esc(s.id)}" oninput="livePreview()" onscroll="syncScroll('eText','editPrev')">${esc(s.text||'')}</textarea>
+          <textarea id="eText" data-for="${esc(s.id)}" oninput="livePreview();chordSuggest()" onkeyup="chordSuggest()" onclick="chordSuggest()" onscroll="syncScroll('eText','editPrev')">${esc(s.text||'')}</textarea>
         </div>
         <div class="card sp-b">
           <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
@@ -5005,7 +5087,7 @@ function renderInner(){
       <div class="split">
         <div class="card sp-a">
           <h2>コード譜</h2>
-          <textarea id="draftText" oninput="draft.text=this.value;previewDraft()" onscroll="syncScroll('draftText','draftPrev')" placeholder="Ｇ　Ａｍ　Ｂｍ　Ｃ&#10;恋心を隠したまんまで">${esc(draft.text)}</textarea>
+          <textarea id="draftText" oninput="draft.text=this.value;previewDraft();chordSuggest()" onkeyup="chordSuggest()" onclick="chordSuggest()" onscroll="syncScroll('draftText','draftPrev')" placeholder="Ｇ　Ａｍ　Ｂｍ　Ｃ&#10;恋心を隠したまんまで">${esc(draft.text)}</textarea>
         </div>
         <div class="card sp-b">
           <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
@@ -5427,6 +5509,48 @@ function insertChord(txt){
   ta.selectionStart = ta.selectionEnd = pos;
   ta.focus();
   ta.dispatchEvent(new Event('input', {bubbles:true}));
+}
+
+// ---- マイコードを、打っている途中のコード名の変換候補に出す（2026-12-04 三好さんの要望） ----
+// カーソルの直前の「A〜G で始まるひとかたまり」を見て、マイコードの名前でそれから始まるものを並べる。
+// 押すと、打ちかけの文字をそのコード名に置き換える
+function typingChordToken(){
+  const ta = curEditText(); if (!ta) return null;
+  const a = ta.selectionStart;
+  if (a == null || a !== ta.selectionEnd) return null;
+  const before = ta.value.slice(0, a);
+  const line = before.slice(before.lastIndexOf('\n') + 1);
+  const m = /(^|[\s　|｜])([A-GＡ-Ｇ][^\s　|｜]*)$/.exec(line);
+  if (!m) return null;
+  // 日本語の入っている行（歌詞）では出さない
+  const after = ta.value.slice(a), lineEnd = after.indexOf('\n');
+  const whole = line + (lineEnd < 0 ? after : after.slice(0, lineEnd));
+  if (/[ぁ-んァ-ヶ一-龠]/.test(whole)) return null;
+  return {ta, start: a - m[2].length, end: a, text: m[2]};
+}
+function chordSuggest(){
+  const box = document.getElementById('chordSuggest');
+  if (!box) return;
+  const t = typingChordToken();
+  const key = t ? normTok(t.text) : '';
+  const names = [...new Set(myChords.map(m=>String(m.name||'').trim()).filter(Boolean))];
+  const hits = key ? names.filter(n=>{ const k = normTok(n); return k.startsWith(key) && k !== key; }) : [];
+  if (!hits.length){ box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  // ボタンを押してもコード譜から指が離れないよう、押した瞬間の動きを止める
+  box.innerHTML = `<span style="font-size:.72rem;color:var(--fg-dim);align-self:center">マイコード</span>` +
+    hits.slice(0, 8).map(n=>`<button class="pk" onpointerdown="event.preventDefault()"
+      onclick="applyChordSuggest('${esc(n).replace(/'/g,'&#39;')}')">${esc(n)}</button>`).join('');
+}
+function applyChordSuggest(name){
+  const t = typingChordToken(); if (!t) return;
+  const ta = t.ta;
+  ta.value = ta.value.slice(0, t.start) + name + ta.value.slice(t.end);
+  const pos = t.start + name.length;
+  ta.selectionStart = ta.selectionEnd = pos;
+  ta.focus();
+  ta.dispatchEvent(new Event('input', {bubbles:true}));
+  chordSuggest();
 }
 
 function keepChord(name){
@@ -7164,9 +7288,21 @@ function drawMyChords(){
       <div class="dn">${esc(m.name)}</div>
       ${frets ? diagramSVG(frets) : '<p class="hint" style="margin:14px 0">形が出せません</p>'}
       <div class="dl">${m.frets ? '自分の押さえ方' : '自動'}${m.note ? ' · ' + esc(m.note) : ''}</div>
+      ${m.frets ? myGuessHtml(m, i) : ''}
       ${isViewer ? '' : `<button class="mini danger" style="margin-top:7px" onclick="removeMyChord(${i})">外す</button>`}
     </div>`;
   }).join('') + `</div>`;
+}
+// 自分の押さえ方の下に、推測したコード名を出す。名前と違えば「この名前にする」を出す
+function myGuessHtml(m, i){
+  const list = guessChordNames(m.frets);
+  const g = list[0];
+  if (!g) return '';
+  // 付けた名前が候補のどれかと同じなら、言い直しは出さない（Am7 と C6/A のような読み方の違い）
+  const same = list.some(o=>normTok(o.name) === normTok(String(m.name||'')));
+  return `<div class="dl" style="margin-top:4px">推測: <b>${esc(g.name)}</b></div>` +
+    (same || isViewer ? '' : `<button class="mini" style="margin-top:5px"
+      onclick="renameMyChord(${i}, '${esc(g.name).replace(/'/g,'&#39;')}')">${esc(g.name)} にする</button>`);
 }
 function shapesForName(name){
   const sp = splitChord(String(name||'').trim());
@@ -7218,7 +7354,8 @@ function drawFretEditor(){
         <b>${show(f)}</b>
         <button class="mini" onclick="bumpFret(${i},-1)">−</button>
       </div>`).join('') + `</div>
-    <div style="text-align:center;margin:14px 0">${diagramSVG(fretDraft.frets)}</div>
+    <div style="text-align:center;margin:14px 0 6px">${diagramSVG(fretDraft.frets)}</div>
+    <div id="fretGuess" style="margin:0 0 12px">${guessHtml(fretDraft.frets, 'useFretGuess')}</div>
     <div class="field" style="margin:0"><label for="fcNote">メモ</label>
       <input type="text" id="fcNote" value="${esc(fretDraft.note)}"
         oninput="fretDraft.note=this.value" placeholder="薬指で押さえる など"></div>
@@ -7231,7 +7368,29 @@ function bumpFret(i, d){
   if (v < -1) v = 15;
   if (v > 15) v = -1;
   fretDraft.frets[i] = v;
+  // 欄を作り直すとコード名の入力が消えるので、図と推測の欄だけ書き換える
+  const g = document.getElementById('fretGuess');
+  if (g){
+    const box = document.getElementById('fretBox');
+    const vals = box.querySelectorAll('.fc b');
+    if (vals[i]) vals[i].textContent = v === -1 ? '×' : String(v);
+    const dg = g.previousElementSibling; if (dg) dg.innerHTML = diagramSVG(fretDraft.frets);
+    g.innerHTML = guessHtml(fretDraft.frets, 'useFretGuess');
+    return;
+  }
   drawFretEditor();
+}
+// 推測した名前をコード名の欄に入れる
+function useFretGuess(name){
+  fretDraft.name = name;
+  const el = document.getElementById('fcName'); if (el) el.value = name;
+}
+// 登録済みの自分の押さえ方の名前を、推測した名前に変える（「?」で仮登録したもの用）
+function renameMyChord(i, name){
+  if (isViewer || !myChords[i]) return;
+  myChords[i].name = name;
+  persistMeta(); drawMyChords();
+  alertShare(`${name} にしました`);
 }
 function saveMyFret(){
   const name = (fretDraft.name || '').trim();
