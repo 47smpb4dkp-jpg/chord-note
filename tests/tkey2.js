@@ -38,14 +38,15 @@ const {chromium}=require('playwright');
   await p.locator('#popGrid .pk', {hasText:/^5/}).first().click(); await p.waitForTimeout(450);
   console.log('   カポ5に:', await st(), '| 譜面:', await txt(), '（D→Bに下がればOK）');
 
-  // ④ 「譜面の音」をワンタップで切り替え → 文字は動かない
+  // ④ 「譜面の音」をワンタップで切り替え → 押さえる形（D）⇄ 鳴る音（F）に書き換わる（2026-12-04 改）
   await open();
   const before = await p.locator('#eText').inputValue();
   await p.locator('#baseBtn').click(); await p.waitForTimeout(400);
   console.log('\n④ 譜面の音:', (await p.locator('#baseBtn').innerText()).replace(/\n/g,' / '),
-    '| 文字は不動:', (await p.locator('#eText').inputValue())===before);
+    '| 譜面:', await txt(), '（鳴る音 F になればOK）');
   await p.locator('#baseBtn').click(); await p.waitForTimeout(400);
-  console.log('   戻した:', (await p.locator('#baseBtn').innerText()).replace(/\n/g,' / '), await st());
+  console.log('   戻した:', (await p.locator('#baseBtn').innerText()).replace(/\n/g,' / '), await st(),
+    '| 元どおり:', (await p.locator('#eText').inputValue())===before);
 
   // ⑤ 食い違いの表示と「合わせる」
   await open();
@@ -53,8 +54,9 @@ const {chromium}=require('playwright');
   console.log('\n⑤ 食い違い:', (await p.locator('#keyNote').innerText()).replace(/\n/g,' '));
   await p.locator('#keyNote .mini', {hasText:'合わせる'}).click(); await p.waitForTimeout(400);
   console.log('   画面の案内:', (await p.locator('#popGrid .sub').last().innerText()).replace(/\n/g,' '));
-  await p.locator('#popGrid button', {hasText:'移調する'}).click(); await p.waitForTimeout(500);
-  console.log('   合わせたあと:', await st(), '| 譜面:', await txt(), '（A-3=F#/G♭ になればOK）');
+  // 「合わせる」は譜面を移調せず、原曲キーと譜面の差からカポを決める（2026-12-04 改）
+  await p.locator('#popGrid button', {hasText:'カポを原曲キーに合わせる'}).click(); await p.waitForTimeout(500);
+  console.log('   合わせたあと:', await st(), '| 譜面:', await txt(), '（譜面 D のまま・A と D の差でカポ7 になればOK）');
   console.log('   まとめ文:', (await p.locator('#keyNote').innerText()).replace(/\n/g,' '));
   await p.screenshot({path:'key2.png', clip:{x:0,y:0,width:1280,height:420}});
   console.log('\nerrs', errs.filter(e=>e.startsWith('PAGEERROR')));
