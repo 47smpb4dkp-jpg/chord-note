@@ -755,6 +755,14 @@ function check(group, name, pass, detail){
       if (cc && !/開放弦/.test(cc.how) && cc.frets.some(x=>x===0)) o.cOpen.push(c.name+' '+cc.frets.join(','));
     }));
     o.bC = voicingFor(progChords({mode:'major',steps:'I'},0)[0],'B').frets.join(',');
+    // 弦ごとの鳴り方：同じ C3 でも 5弦3フレットと 6弦8フレットで明るさが違う。細い弦ほど明るい
+    const oc = new OfflineAudioContext(1, 1, 44100);
+    const bright = (m, s, f)=>{ const y = pluckBuffer(oc, m, s, f).getChannelData(0); let d=0, e=0;
+      for (let i=1;i<13000;i++){ d += (y[i]-y[i-1])**2; e += y[i]**2; } return d/e; };
+    o.c5 = bright(48,1,3); o.c6 = bright(48,0,8);
+    o.e1 = bright(64,5,0); o.e2 = bright(64,4,5); o.e4 = bright(64,2,14>12?12:14);
+    // アルペジオ：同じ音を続けて弾かない。弦が多ければ間を飛ばす
+    o.arp = [arpOrder(6,8), arpOrder(5,8), arpOrder(4,8), arpOrder(6,4), arpOrder(5,4)].map(a=>a.join('')).join(' ');
     // タブの画面
     openSong=null; editing=null; tab='prog'; render();
     o.tabs = [...document.querySelectorAll('nav button, .tabs button, #tabs button')].map(e=>e.textContent.trim()).filter(t=>/進行/.test(t)).length;
@@ -796,6 +804,9 @@ function check(group, name, pass, detail){
   check('W','コードを鳴らせる（例外なし）', !ww.playErr && ww.played>0, ww.playErr||('音'+ww.played));
   check('W','ループ再生が始まり、タブを移ると止まる', !ww.loopErr && ww.loopOn && /止める/.test(ww.btnTxt) && ww.stoppedByTab, ww.loopErr||ww.btnTxt);
   check('W','コード表・押さえ方の画面にも「♪ 鳴らす」がある', ww.chSnd && ww.popSnd);
+  check('W','同じ C3 でも 5弦3フレットの方が 6弦8フレットより明るい（弦ごとの鳴り方）', ww.c5 > ww.c6 * 1.15, `5弦 ${ww.c5.toFixed(4)} / 6弦 ${ww.c6.toFixed(4)}`);
+  check('W','同じ E4 は 1弦開放 → 2弦5フレット → 4弦 の順にこもる', ww.e1 > ww.e2 && ww.e2 > ww.e4, `${ww.e1.toFixed(4)} > ${ww.e2.toFixed(4)} > ${ww.e4.toFixed(4)}`);
+  check('W','アルペジオは同じ音を続けず、弦が多い時は間を飛ばす', ww.arp==='012345 01234 0123 0235 0134', ww.arp);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
