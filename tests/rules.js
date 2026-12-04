@@ -466,6 +466,60 @@ function check(group, name, pass, detail){
   check('Q','♯ を選んだ曲は、F のキーでも A# で出す', qq.fSharp.includes('A#') && !qq.fSharp.includes('Bb'));
   check('Q','指定なしの曲は今までどおり（F は Bb・G は F#dim）', qq.fAuto.includes('Bb') && qq.gAuto.includes('F#dim'));
 
+  console.log('\n【R】曲の画面で譜面をタップすると自動スクロールの開始・停止（2026-12-04 追加）');
+  // 三好さんの要望：「楽曲の画面をタップしたら開始、もう一度タップしたらストップ」。
+  // なぞって動かしても止めない（【M】）・コード名のタップは押さえ方を出す、は崩さない
+  await p.evaluate(()=>{
+    let t=''; for(let i=0;i<120;i++) t+='C       G\nあさのひかりのなかで'+i+'\n';
+    const s=parseSheet(t);
+    Object.assign(s,{id:'r',title:'x',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2,scrollPct:100});
+    songs=[s]; openSongView('r','list'); document.getElementById('main').scrollTop=0; stopScroll();
+  });
+  await p.waitForTimeout(200);
+  const lyr = p.locator('#sheet .sl').first();
+  await lyr.click();                                  // 本物のクリック（タップ）
+  const r1 = await p.evaluate(()=>({scrolling, btn:(document.getElementById('scrollBtn')||{}).textContent}));
+  await p.waitForTimeout(600);
+  const ry1 = await p.evaluate(()=>document.getElementById('main').scrollTop);
+  // なぞって画面を動かす（指を置いて離すだけ。click は出ない）→ 止まらない
+  await p.evaluate(()=>{
+    const m=document.getElementById('main');
+    const tc=new Touch({identifier:2,target:m,clientX:200,clientY:300});
+    m.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[tc],changedTouches:[tc]}));
+    m.scrollTop += 200;
+    m.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[tc]}));
+  });
+  const r2 = await p.evaluate(()=>scrolling);
+  // コード名のタップは押さえ方を出すだけで、送りは切り替えない
+  const r3 = await p.evaluate(()=>{
+    document.querySelector('#sheet .sc.c').click();
+    const o={scrolling, pop:!document.getElementById('pop').hidden};
+    closePop(); return o;
+  });
+  // 文字を選んでいるときは切り替えない
+  const r4 = await p.evaluate(()=>{
+    const el=document.querySelector('#sheet .sl'); const rg=document.createRange(); rg.selectNodeContents(el);
+    const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+    el.click(); const o=scrolling; sel.removeAllRanges(); return o;
+  });
+  await p.locator('#sheet .sl').nth(3).click();       // もう一度タップ → 止まる
+  const r5 = await p.evaluate(()=>({scrolling, btn:(document.getElementById('scrollBtn')||{}).textContent}));
+  // 停止ボタン・開始ボタンは今までどおり
+  const r6 = await p.evaluate(()=>{ toggleScroll(); const a=scrolling; toggleScroll(); return a && !scrolling; });
+  // 編集画面の「表示の確認」をタップしても送りは始まらない
+  const r7 = await p.evaluate(()=>{
+    editSong('r'); const box=document.getElementById('editPrev');
+    const l=box && box.querySelector('.sl'); if (l) l.click();
+    const o=scrolling; cancelEdit(); stopScroll(); return o;
+  });
+  check('R','譜面をタップすると自動スクロールが始まる', r1.scrolling && r1.btn==='停止' && ry1>0);
+  check('R','なぞって画面を動かしても止まらない（【M】のまま）', r2);
+  check('R','コード名のタップは押さえ方を出すだけで、送りは止めない', r3.scrolling && r3.pop);
+  check('R','文字を選んでいるときのタップでは切り替えない', r4);
+  check('R','もう一度タップすると止まる', !r5.scrolling && r5.btn==='自動スクロール');
+  check('R','ボタンでの開始・停止は今までどおり', r6);
+  check('R','編集画面の確認表示をタップしても送りは始まらない', r7===false);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

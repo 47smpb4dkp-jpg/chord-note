@@ -2750,7 +2750,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-10';
+const APP_BUILD = 'V261204-10b';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -4630,13 +4630,16 @@ function renderInner(){
     loadAudioSlot(s);
     }
 
-    view.appendChild(renderSheet(s, {lyricsOnly}));
+    const sheetEl = renderSheet(s, {lyricsOnly});
+    sheetEl.addEventListener('click', tapScroll);
+    view.appendChild(sheetEl);
     applySheetLook();
     const tip = document.createElement('p');
     tip.className = 'hint';
     tip.style.marginTop = '18px';
-    tip.textContent = lyricsOnly ? '歌詞のみ表示中です。「歌詞のみ」をもう一度押すとコードが出ます。'
-                                 : 'コード名をタップすると押さえ方が出ます。';
+    tip.textContent = (lyricsOnly ? '歌詞のみ表示中です。「歌詞のみ」をもう一度押すとコードが出ます。'
+                                  : 'コード名をタップすると押さえ方が出ます。')
+                    + '譜面をタップすると自動スクロールが始まり、もう一度タップすると止まります。';
     view.appendChild(tip);
     return;
   }
@@ -5157,6 +5160,16 @@ function drawSpeedNote(){
   el.innerHTML = `およそ <b>${sec < 10 ? sec.toFixed(1) : Math.round(sec)}</b> 秒で1行ぶん下がります。`;
 }
 function toggleScroll(){ scrolling ? stopScroll() : startScroll(); }
+// 曲の画面で譜面をタップしたら自動スクロールの開始・停止（2026-12-04 三好さんの要望）。
+// 「タップ」は click で受ける。指でなぞって画面を動かしたときは click にならないので、
+// 「なぞっても止めない」（2026-11-22 の決め事）はそのまま。
+// コード名（押さえ方を出す）やボタンを押したとき、文字を選んでいるときは切り替えない
+function tapScroll(e){
+  const t = e && e.target;
+  if (t && t.closest && t.closest('.sc.c, button, a, input, textarea, select, label, [onclick]')) return;
+  try{ if (String(window.getSelection() || '').trim()) return; }catch(err){}
+  toggleScroll();
+}
 // 自動スクロールの速さ（%）。BPM とは別もの。
 // 100% で「4秒に1行」。そこから 25% 下げるごとに倍の時間をかける
 //   100% = 4秒 / 75% = 8秒 / 50% = 16秒 / 25% = 32秒
