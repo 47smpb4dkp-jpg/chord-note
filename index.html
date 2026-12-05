@@ -2914,7 +2914,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261204-13b';
+const APP_BUILD = 'V261205-18';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -7837,7 +7837,8 @@ function renderProg(view, hdr){
       <h2>Key ${esc(progKeyName())} のダイアトニックコード</h2>
       <p class="sub">このキーで「仲間」になる7つのコードです。進行はこの中から組み立てます。押すと音が鳴ります。</p>
       <div id="progDiatonic"></div>
-    </div>`;
+    </div>
+    ${scaleCardHtml()}`;
   view.appendChild(d);
   drawProg();
 }
@@ -7867,10 +7868,11 @@ function drawProg(){
     dia.innerHTML = `<div class="dgrid">${list.map(o=>progCard(o.c, null, o.v).replace('</div>',
       `</div><div class="dl">${esc(FUNC_LABEL[o.fn])}</div>`)).join('')}</div>`;
   }
+  drawScale();
 }
 function setProgRoot(i){ progRoot = i; progRedraw(); }
 function setProgStyle(s){ progStyle = s; progRedraw(); }
-function setProg(id){ progId = id; progIdx = 0; progBeat = 0; progRedraw(); }
+function setProg(id){ progId = id; progIdx = 0; progBeat = 0; progScale = null; progRedraw(); }
 function setProgPlay(m){ progPlay = m; progRedraw(); }
 function setProgBpm(v){ progBpm = Math.max(50, Math.min(160, parseInt(v, 10) || 80));
   const o = document.getElementById('progBpmOut'); if (o) o.textContent = progBpm; }
@@ -7917,6 +7919,7 @@ function progTick(){
 var progShown = 0;
 function progMarkAt(i){
   document.querySelectorAll('#progOut .dcard').forEach(el=>el.classList.toggle('on', +el.dataset.pi === i));
+  scaleMarkChord(i);
 }
 function startProg(){
   const ctx = gtContext();
@@ -7936,6 +7939,150 @@ function stopProg(){
   progMarkAt(-1);
 }
 function toggleProg(){ progOn ? stopProg() : startProg(); }
+
+/* ---- スケール（2026-12-05 三好さんの要望） ----
+   進行のキーの主音から、選んだスケールの音を指板に並べる。
+   主音＝赤（トニック）・4度＝黄（サブドミナント）・5度＝オレンジ（ドミナント）、ほかは度数を書いたグレーの丸。
+   丸を押すとその音が鳴る。ループ再生中は、鳴っているコードの構成音の丸を太枠にする */
+const SCALES = [
+  {id:'major', g:'基本', name:'メジャー（アイオニアン）', iv:[0,2,4,5,7,9,11], note:'ドレミファソラシ。明るい曲の土台。ダイアトニックコードはこの音でできています。'},
+  {id:'minor', g:'基本', name:'ナチュラルマイナー（エオリアン）', iv:[0,2,3,5,7,8,10], note:'メジャーの6番目から始めた形。暗く切ない響きの土台です。'},
+  {id:'majpenta', g:'基本', name:'メジャーペンタトニック', iv:[0,2,4,7,9], note:'メジャーから4度と7度を抜いた5音。どこを弾いても外れにくく、アドリブの最初の1つに。'},
+  {id:'minpenta', g:'基本', name:'マイナーペンタトニック', iv:[0,3,5,7,10], note:'ロックやブルースのソロの定番。指の形を覚えやすい5音。'},
+  {id:'dorian', g:'チャーチモード', name:'ドリアン', iv:[0,2,3,5,7,9,10], note:'マイナーの6度が明るくなった形。おしゃれで少し都会的なマイナー（ファンク・フュージョン）。'},
+  {id:'phrygian', g:'チャーチモード', name:'フリジアン', iv:[0,1,3,5,7,8,10], note:'♭2 が独特の緊張感。スペインやメタルっぽい暗さ。'},
+  {id:'lydian', g:'チャーチモード', name:'リディアン', iv:[0,2,4,6,7,9,11], note:'メジャーの4度を半音上げた形。浮遊感・夢の中のような明るさ（映画音楽）。'},
+  {id:'mixolydian', g:'チャーチモード', name:'ミクソリディアン', iv:[0,2,4,5,7,9,10], note:'メジャーの7度を半音下げた形。7th コードの上で使う、ロック・ブルース寄りの明るさ。'},
+  {id:'locrian', g:'チャーチモード', name:'ロクリアン', iv:[0,1,3,5,6,8,10], note:'♭5 を含むいちばん不安定な形。m7-5 のコードの上で使います。'},
+  {id:'blues', g:'ブルース', name:'ブルーススケール', iv:[0,3,5,6,7,10], note:'マイナーペンタに ♭5（ブルーノート）を足した形。ブルース・ロックの泣きの音。'},
+  {id:'majblues', g:'ブルース', name:'メジャーブルース', iv:[0,2,3,4,7,9], note:'メジャーペンタに ♭3 を足した形。♭3 から 3 へずらすとカントリー・ブルースの味に。'},
+  {id:'harmonic', g:'マイナーの仲間', name:'ハーモニックマイナー', iv:[0,2,3,5,7,8,11], note:'ナチュラルマイナーの7度を半音上げた形。Ⅴ7 に合う、クラシックや歌謡曲の哀愁。'},
+  {id:'melodic', g:'マイナーの仲間', name:'メロディックマイナー', iv:[0,2,3,5,7,9,11], note:'6度と7度を上げた形。なめらかで、ジャズでよく使うマイナー。'},
+  {id:'spanish', g:'スパニッシュ・アンダルシア', name:'スパニッシュ（フリジアン・ドミナント）', iv:[0,1,4,5,7,8,10], note:'フラメンコの響き。アンダルシア進行の Ⅴ7 から始めると本場の感じに。'},
+  {id:'gypsy', g:'スパニッシュ・アンダルシア', name:'ジプシー（ハンガリアンマイナー）', iv:[0,2,3,6,7,8,11], note:'増2度が2か所ある、東欧・ジプシー音楽の妖しい響き。'},
+  {id:'neapolitan', g:'イタリア', name:'ナポリタンマイナー', iv:[0,1,3,5,7,8,11], note:'イタリアのナポリにちなむ名前。♭2 とハーモニックマイナーの7度で、暗く劇的な響き。'},
+  {id:'minyo', g:'日本・沖縄', name:'民謡音階', iv:[0,3,5,7,10], note:'日本の民謡やわらべうたの音。音はマイナーペンタと同じで、4度を中心に歌うと民謡らしく。'},
+  {id:'miyako', g:'日本・沖縄', name:'都節音階（陰旋法）', iv:[0,1,5,7,8], note:'♭2 と ♭6 の「和」の暗さ。演歌・箏曲・「さくらさくら」の響き。'},
+  {id:'ritsu', g:'日本・沖縄', name:'律音階', iv:[0,2,5,7,9], note:'雅楽や「君が代」の響き。おだやかで古風な5音。'},
+  {id:'ryukyu', g:'日本・沖縄', name:'琉球音階', iv:[0,4,5,7,11], note:'ドミファソシ。2度と6度を抜いた沖縄の響き（「島唄」「涙そうそう」など）。'}
+];
+// 進行ごとのおすすめ（キーの主音から数える）
+const PROG_SCALE = {three:'majpenta', '251':'major', royal:'major', canon:'major', komuro:'major', fifties:'majpenta',
+  axis:'major', axisminor:'major', circle:'major', revcircle:'major', cadence:'major', diatonic:'major', sdm:'major',
+  marusa:'major', cliche:'major', blues:'blues',
+  m251:'harmonic', mbasic:'harmonic', andalusia:'spanish', epic:'minor', mcliche:'harmonic', mdiatonic:'minor'};
+var progScale = null;      // null＝進行のおすすめ
+function curScale(){
+  const id = progScale || PROG_SCALE[progId] || (curProg().mode === 'minor' ? 'minor' : 'major');
+  return SCALES.find(s=>s.id === id) || SCALES[0];
+}
+// 度数の書き方（♯4 と ♭5 は、4度があるかどうかで使い分ける）
+function scaleDegLabel(x, iv){
+  if (x === 6) return iv.includes(5) ? '♭5' : '♯4';
+  return ['1','♭2','2','♭3','3','4','','5','♭6','6','♭7','7'][x];
+}
+const SCALE_COLOR = {0:'#d64545', 5:'#e8b923', 7:'#ef8a24'};
+function scaleCardHtml(){
+  const sc = curScale(), rec = PROG_SCALE[progId];
+  const groups = [...new Set(SCALES.map(s=>s.g))];
+  const dot = (c, t)=>`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${c};vertical-align:-1px;margin-right:4px"></span>${t}`;
+  return `<div class="card" style="margin-top:18px">
+      <h2>スケール <span style="font-size:.85rem;color:var(--fg-dim)">Key ${esc(progKeyName())}</span></h2>
+      <p class="sub">この進行の上で弾ける音です。★ がこの進行のおすすめ。丸を押すと音が鳴ります。ループ再生中は、鳴っているコードの音が太い枠になります。</p>
+      ${groups.map(g=>`<div class="secthead" style="margin-top:10px">${esc(g)}</div>
+        <div class="picker">${SCALES.filter(s=>s.g === g).map(s=>`<button class="pk${s.id === sc.id ? ' on' : ''}"
+          onclick="setProgScale('${s.id}')">${s.id === rec ? '★ ' : ''}${esc(s.name)}</button>`).join('')}</div>`).join('')}
+      <div style="margin-top:14px;font-weight:700">${esc(sc.name)}</div>
+      <p class="hint" style="margin:4px 0 6px">${esc(sc.note)}</p>
+      <p class="sub" id="scaleNotes" style="margin:0 0 8px"></p>
+      <div class="btnrow" style="align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <button class="ghost" onclick="playScale()">▶ スケールを鳴らす</button>
+        <span style="font-size:.75rem">${dot(SCALE_COLOR[0],'主音（トニック）')}　${dot(SCALE_COLOR[5],'4度（サブドミナント）')}　${dot(SCALE_COLOR[7],'5度（ドミナント）')}　${dot('#d9d4cc','そのほか（度数）')}</span>
+      </div>
+      <p class="hint" id="scaleNow" style="margin:0 0 6px;min-height:1.2em"></p>
+      <div id="scaleBoard" style="overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px"></div>
+    </div>`;
+}
+// 指板：横向き。上が1弦、下が6弦。0〜15フレット。入りきらなければ左右にスライド
+function drawScale(){
+  const box = document.getElementById('scaleBoard'); if (!box) return;
+  const sc = curScale(), root = progRoot, iv = sc.iv;
+  const flat = progUsesFlat(root, curProg().mode);
+  // 音名：度数が ♭ なら ♭ で、♯ なら ♯ で書く（ブルーノートの ♭5 は E♭ のように）。ほかはキーの書き方に合わせる
+  const nameOf = (pc, x)=>{
+    const d = scaleDegLabel(x, iv);
+    const useFlat = d[0] === '♭' ? true : d[0] === '♯' ? false : flat;
+    return (useFlat && FLATNAME[pc]) ? FLATNAME[pc].replace('b', '♭') : SHARP[pc].replace('#', '♯');
+  };
+  const ns = document.getElementById('scaleNotes');
+  if (ns) ns.innerHTML = iv.map(x=>`${esc(nameOf((root + x) % 12, x))}<span style="font-size:.7em;color:var(--fg-dim)">(${scaleDegLabel(x, iv)})</span>`).join('　');
+  const FW = 48, X0 = 58, Y0 = 16, RH = 22, FRETS = 15;
+  const W = X0 + FRETS * FW + 12, H = Y0 + 5 * RH + 30;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">`;
+  // 目印（3・5・7・9・15 は1つ、12 は2つ）
+  [3,5,7,9,15].forEach(f=>{ s += `<circle cx="${X0 + (f - .5) * FW}" cy="${Y0 + 2.5 * RH}" r="5" fill="var(--line)"/>`; });
+  s += `<circle cx="${X0 + 11.5 * FW}" cy="${Y0 + 1.5 * RH}" r="5" fill="var(--line)"/><circle cx="${X0 + 11.5 * FW}" cy="${Y0 + 3.5 * RH}" r="5" fill="var(--line)"/>`;
+  for (let f = 0; f <= FRETS; f++){
+    s += `<line x1="${X0 + f * FW}" y1="${Y0}" x2="${X0 + f * FW}" y2="${Y0 + 5 * RH}" stroke="var(--fg-dim)" stroke-width="${f === 0 ? 4 : 1}"/>`;
+    if (f > 0) s += `<text x="${X0 + (f - .5) * FW}" y="${H - 6}" font-size="10" text-anchor="middle" fill="var(--fg-dim)">${f}</text>`;
+  }
+  for (let r = 0; r < 6; r++){
+    const str = 5 - r;   // 上が1弦
+    s += `<line x1="${X0}" y1="${Y0 + r * RH}" x2="${X0 + FRETS * FW}" y2="${Y0 + r * RH}" stroke="var(--fg-dim)" stroke-width="${0.6 + str * 0.25}"/>`;
+    s += `<text x="4" y="${Y0 + r * RH + 4}" font-size="10" fill="var(--fg-dim)">${6 - str}弦</text>`;
+  }
+  for (let r = 0; r < 6; r++){
+    const str = 5 - r;
+    for (let f = 0; f <= FRETS; f++){
+      const m = OPEN_MIDI[str] + f, pc = m % 12, x = (pc - root + 12) % 12;
+      if (!iv.includes(x)) continue;
+      const cx = f === 0 ? X0 - 13 : X0 + (f - .5) * FW, cy = Y0 + r * RH;
+      const col = SCALE_COLOR[x] || '#d9d4cc', txt = x === 5 ? '#3a2e00' : SCALE_COLOR[x] ? '#fff' : '#333';
+      s += `<g class="sd" data-pc="${pc}" data-m="${m}" data-s="${str}" data-f="${f}" onclick="scaleTap(this)" style="cursor:pointer">
+        <circle cx="${cx}" cy="${cy}" r="9.5" fill="${col}"/>
+        <text x="${cx}" y="${cy + 3.5}" font-size="9.5" font-weight="700" text-anchor="middle" fill="${txt}" pointer-events="none">${scaleDegLabel(x, iv)}</text></g>`;
+    }
+  }
+  box.innerHTML = s + `</svg>`;
+  if (progOn) scaleMarkChord(progShown);
+}
+function setProgScale(id){ progScale = id; progRedraw(); }
+function scaleTap(el){
+  const ctx = gtContext(); if (!ctx) return;
+  gtPlay(ctx, {m:+el.dataset.m, s:+el.dataset.s, f:+el.dataset.f}, ctx.currentTime + 0.02, 0.4);
+}
+// 低い主音から1オクターブ上がって下りる。弦は開放に近い位置を選ぶ
+function scaleNotesUp(){
+  const sc = curScale(), base = 40 + ((progRoot - 4 + 12) % 12);
+  return sc.iv.map(x=>base + x).concat([base + 12]).map(m=>{
+    for (let s = 5; s >= 0; s--){ const f = m - OPEN_MIDI[s]; if (f >= 0 && f <= 12) return {m, s, f}; }
+    return {m, s: 0, f: m - OPEN_MIDI[0]};
+  });
+}
+function playScale(){
+  const ctx = gtContext(); if (!ctx){ alertShare('この端末では音を鳴らせません'); return; }
+  stopProg(); gtStop();
+  const up = scaleNotesUp(), seq = up.concat(up.slice(0, -1).reverse());
+  const t = ctx.currentTime + 0.05;
+  seq.forEach((n, k)=>gtPlay(ctx, n, t + k * 0.26, 0.36));
+}
+// ループ中：鳴っているコードの構成音を太枠に（-1 で消す）
+function scaleMarkChord(i){
+  const c = progList[i], now = document.getElementById('scaleNow');
+  let pcs = [];
+  if (c && i >= 0){
+    const tones = CHORD_TONES[c.q] || CHORD_TONES[''];
+    pcs = tones.map(t=>(c.rootPc + t) % 12);
+  }
+  document.querySelectorAll('#scaleBoard .sd').forEach(el=>{
+    const on = pcs.includes(+el.dataset.pc);
+    const ci = el.querySelector('circle');
+    el.classList.toggle('ct', on);
+    ci.setAttribute('stroke', on ? 'var(--fg)' : 'none');
+    ci.setAttribute('stroke-width', on ? '3' : '0');
+  });
+  if (now) now.textContent = c && i >= 0 ? `いま ${c.name}：太い枠がこのコードの音です` : '';
+}
 
 /* ---- 曲に添付した音源 ---- */
 let _objUrl = null;

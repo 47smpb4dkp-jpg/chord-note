@@ -808,6 +808,52 @@ function check(group, name, pass, detail){
   check('W','同じ E4 は 1弦開放 → 2弦5フレット → 4弦 の順にこもる', ww.e1 > ww.e2 && ww.e2 > ww.e4, `${ww.e1.toFixed(4)} > ${ww.e2.toFixed(4)} > ${ww.e4.toFixed(4)}`);
   check('W','アルペジオは同じ音を続けず、弦が多い時は間を飛ばす', ww.arp==='012345 01234 0123 0235 0134', ww.arp);
 
+  console.log('\n【X】進行のスケール（指板・色・おすすめ・ループ中の太枠）（2026-12-05 追加）');
+  const xx = await p.evaluate(()=>{
+    const o={};
+    o.count = SCALES.length;
+    o.recOk = PROGRESSIONS.every(p=>SCALES.some(s=>s.id===PROG_SCALE[p.id]));
+    openSong=null; editing=null; tab='prog'; progRoot=0; progId='royal'; progScale=null; render();
+    o.recRoyal = curScale().id;
+    o.chips = document.querySelectorAll('.card .picker .pk').length;
+    o.star = [...document.querySelectorAll('.pk')].filter(e=>/^★/.test(e.textContent.trim())).map(e=>e.textContent.trim());
+    o.notesC = document.getElementById('scaleNotes').textContent;
+    // 色：C メジャーで、主音 C は赤、F は黄、G はオレンジ、E はグレーで「3」
+    const fillOf = (pc)=>{ const g=document.querySelector(`#scaleBoard .sd[data-pc="${pc}"]`); return g ? g.querySelector('circle').getAttribute('fill')+'/'+g.textContent.trim() : '-'; };
+    o.colors = [0,5,7,4].map(fillOf).join(' ');
+    o.noBlack = !document.querySelector('#scaleBoard .sd[data-pc="1"]');
+    o.dotsC = document.querySelectorAll('#scaleBoard .sd').length;       // 6弦×0〜15フレットのうち7音
+    o.wide = document.querySelector('#scaleBoard svg').getAttribute('width') > 700 && getComputedStyle(document.getElementById('scaleBoard')).overflowX === 'auto';
+    // スケールを選ぶ・進行を変えるとおすすめに戻る
+    setProgScale('lydian'); o.lyd = document.getElementById('scaleNotes').textContent;
+    setProg('andalusia'); setProgRoot(9); o.anda = curScale().id + ' ' + document.getElementById('scaleNotes').textContent;
+    setProg('blues'); o.bluesA = document.getElementById('scaleNotes').textContent;
+    setProgScale('ryukyu'); o.ryukyu = document.getElementById('scaleNotes').textContent;
+    // ループ中：鳴っているコード（A ブルースの E7）の構成音が太枠
+    setProgScale(null); progRedraw();
+    progShown = 8; progOn = true; progMarkAt(8);
+    o.ct = [...new Set([...document.querySelectorAll('#scaleBoard .sd.ct')].map(e=>+e.dataset.pc))].sort((a,b)=>a-b).join(',');
+    o.now = document.getElementById('scaleNow').textContent;
+    progOn = false; progMarkAt(-1);
+    o.ctOff = document.querySelectorAll('#scaleBoard .sd.ct').length;
+    // 鳴らしても例外にならない・音の並び
+    try { scaleTap(document.querySelector('#scaleBoard .sd')); playScale(); o.played = gtLive.length; gtStop(); } catch(e){ o.err = e.message; }
+    o.up = scaleNotesUp().map(n=>n.m).join(',');
+    progRoot=0; progId='royal'; progScale=null; tab='list'; render();
+    return o;
+  });
+  check('X','スケールは20種類、どの進行にもおすすめがある', xx.count===20 && xx.recOk, xx.count+'種');
+  check('X','王道進行のおすすめはメジャー、★が1つ付く', xx.recRoyal==='major' && xx.star.length===1 && /メジャー（/.test(xx.star[0]), xx.star.join());
+  check('X','C メジャーの音と度数が並ぶ', xx.notesC==='C(1)　D(2)　E(3)　F(4)　G(5)　A(6)　B(7)', xx.notesC);
+  check('X','主音＝赤・4度＝黄・5度＝オレンジ・ほかはグレーに度数', xx.colors==='#d64545/1 #e8b923/4 #ef8a24/5 #d9d4cc/3' && xx.noBlack, xx.colors);
+  check('X','指板は0〜15フレット（C メジャーの音は 6弦×16か所のうち59個）で、はみ出す分は横にスライド', xx.dotsC===59 && xx.wide, 'dots '+xx.dotsC);
+  check('X','リディアンは ♯4（F♯）', xx.lyd==='C(1)　D(2)　E(3)　F♯(♯4)　G(5)　A(6)　B(7)', xx.lyd);
+  check('X','アンダルシア Key Am はスパニッシュ（A B♭ C♯ D E F G）', xx.anda==='spanish A(1)　B♭(♭2)　C♯(3)　D(4)　E(5)　F(♭6)　G(♭7)', xx.anda);
+  check('X','ブルース Key A はブルーススケール（♭5 は E♭）', xx.bluesA==='A(1)　C(♭3)　D(4)　E♭(♭5)　E(5)　G(♭7)', xx.bluesA);
+  check('X','琉球音階 Key A は A C♯ D E G♯', xx.ryukyu==='A(1)　C♯(3)　D(4)　E(5)　G♯(7)', xx.ryukyu);
+  check('X','ループ中は鳴っているコード（E7）の音（E G♯ B D）のうちスケールにある音が太枠、止めると消える', xx.ct==='2,4' && /E7/.test(xx.now) && xx.ctOff===0, xx.ct+' / '+xx.now);
+  check('X','丸を押す・スケールを鳴らすが例外なく動き、主音から1オクターブ上がる（A ブルース：A2 C D E♭ E G A3）', !xx.err && xx.played>0 && xx.up==='45,48,50,51,52,55,57', xx.err||xx.up);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }
