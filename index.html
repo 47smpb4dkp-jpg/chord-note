@@ -2914,7 +2914,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261205-18';
+const APP_BUILD = 'V261205-19';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -7529,9 +7529,25 @@ function gtContext(){
   if (!AC) return null;
   if (!gtCtx){
     gtCtx = new AC();
-    gtOut = gtCtx.createGain(); gtOut.gain.value = 0.8;
+    gtOut = gtCtx.createGain(); gtOut.gain.value = 0.9;
+    // アコースティックギターの胴の響き（2026-12-05 「ギラギラ → まろやかに」）：
+    // 低めの胴鳴り（100Hz・220Hz あたり）を少し持ち上げ、耳につく高い成分（3kHz より上）を丸める
+    const peak = (f, q, g)=>{ const b = gtCtx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = q; b.gain.value = g; return b; };
+    const body1 = peak(105, 1.4, 4), body2 = peak(225, 1.6, 2.5), nasal = peak(1200, 1.0, -2);
+    const shelf = gtCtx.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 3200; shelf.gain.value = -7;
+    const lp = gtCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500; lp.Q.value = 0.5;
+    // 小さな部屋で弾いたような、ごく短い残響を薄く足す
+    const len = Math.floor(gtCtx.sampleRate * 0.45), ir = gtCtx.createBuffer(2, len, gtCtx.sampleRate);
+    for (let ch = 0; ch < 2; ch++){
+      const d = ir.getChannelData(ch); let lpv = 0;
+      for (let i = 0; i < len; i++){ lpv = lpv * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = lpv * Math.pow(1 - i / len, 3); }
+    }
+    const room = gtCtx.createConvolver(); room.buffer = ir;
+    const wet = gtCtx.createGain(); wet.gain.value = 0.16;
     const comp = gtCtx.createDynamicsCompressor();
-    gtOut.connect(comp); comp.connect(gtCtx.destination);
+    gtOut.connect(body1); body1.connect(body2); body2.connect(nasal); nasal.connect(shelf); shelf.connect(lp);
+    lp.connect(comp); lp.connect(room); room.connect(wet); wet.connect(comp);
+    comp.connect(gtCtx.destination);
   }
   if (gtCtx.state === 'suspended') gtCtx.resume();
   return gtCtx;
@@ -7543,12 +7559,13 @@ function gtContext(){
    さらに、フレットを押さえるほど「はじく位置」が弦の真ん中に寄るので、少し丸い音になる
    （開放の C、3フレットのセーハの C、8フレットの6弦ルートの C が、それぞれ違って聞こえる） */
 const STRING_TONE = [
-  {dark:0.80, damp:0.50, keep:0.9975},   // 6弦（太い）
-  {dark:0.72, damp:0.47, keep:0.9972},   // 5弦
-  {dark:0.64, damp:0.44, keep:0.9970},   // 4弦
-  {dark:0.56, damp:0.41, keep:0.9968},   // 3弦
-  {dark:0.46, damp:0.37, keep:0.9966},   // 2弦
-  {dark:0.38, damp:0.33, keep:0.9964}    // 1弦（細い）
+  // 2026-12-05：全体にまろやかに（当たりを柔らかく、高い成分を早めに減らす）。弦ごとの差は残す
+  {dark:0.86, damp:0.50, keep:0.9975},   // 6弦（太い）
+  {dark:0.82, damp:0.49, keep:0.9972},   // 5弦
+  {dark:0.77, damp:0.48, keep:0.9970},   // 4弦
+  {dark:0.72, damp:0.47, keep:0.9968},   // 3弦
+  {dark:0.66, damp:0.45, keep:0.9966},   // 2弦
+  {dark:0.60, damp:0.43, keep:0.9964}    // 1弦（細い）
 ];
 // 1つの音の波形を作って覚えておく（同じ弦・同じフレットは作り直さない）
 function pluckBuffer(ctx, midi, str, fret){
