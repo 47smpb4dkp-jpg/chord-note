@@ -2914,7 +2914,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261205-19';
+const APP_BUILD = 'V261206-12';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -8673,9 +8673,18 @@ function previewDraft(){
   if (stat && noChord) stat.innerHTML = noChord + stat.innerHTML;
 }
 
+// 登録するときの読み取り。曲名の欄が埋まっていて、1行目がその曲名と違うときは、
+// 1行目は歌詞なので本文に残す（曲名と決めつけて外すと歌詞の1行目が消える。2026-12-06 三好さん報告）
+function parseDraftSheet(d){
+  const p = parseSheet(d.text);
+  const nk = s => String(s || '').normalize('NFKC').replace(/[\s　]+/g, '');
+  const t = nk(d.title);
+  if (t && p.title && nk(p.title) !== t) return parseSheet(d.text, {knownTitle: true});
+  return p;
+}
 function saveDraft(){
   if (!draft.text.trim()) return;
-  const p = parseSheet(draft.text);
+  const p = parseDraftSheet(draft);
   const title = draft.title || p.title || '無題';
   const text = p.body || draft.text;
   const make = (mode, grp, vname)=>{

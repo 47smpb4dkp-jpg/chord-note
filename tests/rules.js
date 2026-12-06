@@ -757,8 +757,13 @@ function check(group, name, pass, detail){
     o.bC = voicingFor(progChords({mode:'major',steps:'I'},0)[0],'B').frets.join(',');
     // 弦ごとの鳴り方：同じ C3 でも 5弦3フレットと 6弦8フレットで明るさが違う。細い弦ほど明るい
     const oc = new OfflineAudioContext(1, 1, 44100);
-    const bright = (m, s, f)=>{ const y = pluckBuffer(oc, m, s, f).getChannelData(0); let d=0, e=0;
-      for (let i=1;i<13000;i++){ d += (y[i]-y[i-1])**2; e += y[i]**2; } return d/e; };
+    // はじきの元はランダムな雑音で1回ごとに揺れるので、作り直して16回の平均で比べる
+    // （まろやかな音にして弦ごとの差が小さくなり、1回だけだとたまに逆転した。2026-12-06）
+    const bright = (m, s, f)=>{ let sum = 0;
+      for (let k=0;k<16;k++){ delete gtCache[m+'|'+s+'|'+f];
+        const y = pluckBuffer(oc, m, s, f).getChannelData(0); let d=0, e=0;
+        for (let i=1;i<13000;i++){ d += (y[i]-y[i-1])**2; e += y[i]**2; } sum += d/e; }
+      return sum/16; };
     o.c5 = bright(48,1,3); o.c6 = bright(48,0,8);
     o.e1 = bright(64,5,0); o.e2 = bright(64,4,5); o.e4 = bright(64,2,14>12?12:14);
     // アルペジオ：同じ音を続けて弾かない。弦が多ければ間を飛ばす
@@ -853,6 +858,28 @@ function check(group, name, pass, detail){
   check('X','琉球音階 Key A は A C♯ D E G♯', xx.ryukyu==='A(1)　C♯(3)　D(4)　E(5)　G♯(7)', xx.ryukyu);
   check('X','ループ中は鳴っているコード（E7）の音（E G♯ B D）のうちスケールにある音が太枠、止めると消える', xx.ct==='2,4' && /E7/.test(xx.now) && xx.ctOff===0, xx.ct+' / '+xx.now);
   check('X','丸を押す・スケールを鳴らすが例外なく動き、主音から1オクターブ上がる（A ブルース：A2 C D E♭ E G A3）', !xx.err && xx.played>0 && xx.up==='45,48,50,51,52,55,57', xx.err||xx.up);
+
+  console.log('\n【Y】曲の登録で歌詞の1行目を消さない（2026-12-06 追加）');
+  const yy = await p.evaluate(()=>{
+    const o={}, n0 = songs.length;
+    const reg = (title, text)=>{
+      draft = {text, title, artist:'', key:'', capo:0, folder:'', capoBase:'play', transpose:0, keyEdited:false, keyGuessed:false};
+      saveDraft();
+      const s = songs[songs.length-1];
+      return s.title + '|' + s.text;
+    };
+    // 曲名を欄に入れ、譜面は歌詞から始まる → 1行目は残る
+    o.lyric = reg('登録テストY1', 'あの日見た空\nC  G  Am\nかきくけこ');
+    // 1行目が欄の曲名と同じ → 曲名の行として外す
+    o.same  = reg('登録テストY2', '登録テストY2\nC  G\nさしすせそ');
+    // 欄が空 → これまでどおり1行目を曲名にする
+    o.empty = reg('', '登録テストY3\nC  G\nたちつてと');
+    songs.splice(n0); persist(); tab='list'; render();
+    return o;
+  });
+  check('Y','曲名を入れて歌詞から始まる譜面を登録しても、1行目の歌詞が残る', yy.lyric==='登録テストY1|あの日見た空\nC  G  Am\nかきくけこ', yy.lyric);
+  check('Y','1行目が曲名の欄と同じなら、曲名の行として本文から外す', yy.same==='登録テストY2|C  G\nさしすせそ', yy.same);
+  check('Y','曲名の欄が空なら、これまでどおり1行目を曲名にする', yy.empty==='登録テストY3|C  G\nたちつてと', yy.empty);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
