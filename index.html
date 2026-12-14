@@ -172,6 +172,11 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .dcard .dl{font-size:.66rem;color:var(--fg-dim);margin-top:4px}
 .dcard svg{width:76px;height:92px}
 .dcard.on{outline:2px solid var(--accent);outline-offset:1px}
+/* 速さの窓：譜面の上に浮かせる。上端は見出しのすぐ下に JS で合わせる */
+.floatcard{position:fixed;left:50%;transform:translateX(-50%);top:120px;width:min(560px,calc(100% - 20px));
+  z-index:40;margin:0;max-height:70vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+/* ダブルタップで拡大しない（速さの窓を出す操作に使う） */
+#sheet{touch-action:manipulation}
 #pop{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;
   z-index:50;padding:20px}
 #popbox{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:440px;width:100%}
@@ -1208,7 +1213,8 @@ function capoBaseOf(s){ return s.capoBase === 'sound' ? 'sound' : 'play'; }
 // いま譜面に書いてあるコードが「何カポ用の押さえ方」なのか。
 // 鳴る音で書いてある譜面は 0カポ用とみなす
 // 決める順番は ①原曲キー（鳴る音。動かない）→ ②カポ（押さえる形が決まる）→ ③譜面の音（どちらで見せるか）。
-// 鳴る音で書く譜面は、カポがいくつでも「鳴る音のまま」見せる（2026-12-04 三好さんの指示で決めた）
+// 編集画面では、鳴る音で書く譜面はカポがいくつでも「鳴る音のまま」見せる（2026-12-04 三好さんの指示）。
+// 曲の画面は viewShiftOf でいつもカポに合わせる（2026-12-14 三好さんの指示）
 function textCapoOf(s){
   if (capoBaseOf(s) === 'sound') return parseInt(s.capo, 10) || 0;
   return s.textCapo != null ? s.textCapo : (s.capo || 0);
@@ -1217,6 +1223,14 @@ function textCapoOf(s){
 // カポを上げたぶんだけ押さえる形は下がる（鳴る音は変わらない）
 function shiftOf(s){
   return (s.transpose || 0) + (textCapoOf(s) - (s.capo || 0));
+}
+// 曲の画面で譜面をずらす量。「譜面の音」は編集画面で見比べるためだけの切り替えなので、
+// 曲の画面ではそれに関係なく、いつも今のカポで押さえる形を出す（2026-12-14 三好さんの指示）。
+//   鳴る音で書いてある譜面 ＝ カポなし（0カポ）で押さえる形 とみなして、今のカポのぶん下げる
+// 以前は「鳴る音」の曲だけ、カポを変えても原曲キーのまま動かなかった
+function viewShiftOf(s){
+  const written = capoBaseOf(s) === 'sound' ? 0 : textCapoOf(s);
+  return (s.transpose || 0) + (written - (s.capo || 0));
 }
 
 // キー名（Em / B♭ など）を n 半音ずらす。マイナーの m は残す
@@ -1710,8 +1724,8 @@ const HELP = {
   speed: ['速さとメトロノーム', `
     <p>このアプリの譜面は歌詞カードなので、1行が何小節ぶんかは行ごとにまちまちです。
       そのため<b>スクロールの速さと BPM は切り離してあります</b>。</p>
-    <p><b>自動スクロール</b>…0〜100% で自分で決めます。100% が4秒に1行でいちばん速く、そこから<b>25% 下げるごとに倍の時間</b>をかけます
-      （75%で8秒、50%で16秒、25%で32秒）。ゆっくりのほうを細かく決められるようにしてあります。
+    <p><b>自動スクロール</b>…1〜140% で自分で決めます。100% が4秒に1行で、そこから<b>25% 下げるごとに倍の時間</b>をかけます
+      （75%で8秒、50%で16秒、25%で32秒）。100% より上は100% の何倍の速さか（120%で約3.3秒、140%で約2.9秒に1行）。ゆっくりのほうを細かく決められるようにしてあります。
       文字の大きさを変えても見え方は同じになります。
       流しながら ＋ − を押せば、走ったまま微調整できます。</p>
     <p><b>メトロノーム</b>…BPM どおりにクリックが鳴ります。拍子の1拍目だけ高い音です。
@@ -1979,7 +1993,7 @@ function openEditCapoPick(){
   const playMode = capoBaseOf(s) === 'play';
   popPick('カポを選ぶ',
     playMode ? '選ぶと、譜面のコードもその押さえ方に書き換えます。鳴る音は変わりません。'
-             : '譜面は鳴る音（原曲キー）で見せているので、カポを変えても譜面の文字は動きません。',
+             : '譜面は鳴る音（原曲キー）で見せているので、ここではカポを変えても譜面の文字は動きません。曲の画面では、カポに合わせた押さえる形で出ます。',
     `<div class="picker kp"><span class="kprow">${[0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
      <p class="hint">下に出ているのは、そのカポで押さえるキーです。枠の色が付いているのが押さえやすい形です。<br>
        ${playMode
@@ -2914,7 +2928,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261206-12';
+const APP_BUILD = 'V261214-21';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -3227,7 +3241,7 @@ function shareablePayload(list){
     id:s.id, title:s.title||'', artist:s.artist||'', folder:s.folder||'',
     vgroup:s.vgroup||s.id, vname:s.vname||'',
     key:s.key||'', capo:s.capo||0, bpm:s.bpm||100,
-    capoBase:s.capoBase||'sound', capoView:!!s.capoView,
+    capoBase:capoBaseOf(s), capoView:!!s.capoView, ...(s.textCapo != null ? {textCapo:s.textCapo} : {}),
     barsPerLine:s.barsPerLine||8, transpose:s.transpose||0, text:s.text||''
   }));
 }
@@ -4174,7 +4188,7 @@ function autoSize(){
 function renderSheet(song, opts){
   opts = opts || {};
   const blocks = parseBody(song.text);
-  const n = shiftOf(song);
+  const n = viewShiftOf(song);
   const pref = accPref(song, n);
   const el = document.createElement('div');
   el.id = 'sheet';
@@ -4748,41 +4762,8 @@ function renderInner(){
           v.key ? `<i>${esc(v.key)}${v.capo?' / Capo'+v.capo:''}</i>` : ''}</button>`).join('')}
       </div>` : ''}`;
     if (navPos){ const nv = document.getElementById('songNav'); if (nv) bindSwipe(nv); }
-    if (speedOpen){
-      const bar = document.createElement('div');
-      bar.className = 'card';
-      bar.id = 'speedCard';
-      const top = s.beat || 4, pct = scrollPctOf(s);
-      bar.innerHTML = headLine('速さ', 'speed',
-          `<span class="sp"></span><button class="mini" onclick="toggleSpeedCard()">閉じる</button>`) +
-        `<div class="sgrp">
-          <div class="sgh">自動スクロール<span>譜面が下がる速さ。BPM とは別に決めます</span></div>
-          <div class="slider">
-            <button class="nudge" onclick="bumpScrollPct(-1)" aria-label="遅く">−</button>
-            <input type="range" id="spdRange" min="1" max="100" value="${pct}" oninput="setScrollPct(this.value)">
-            <button class="nudge" onclick="bumpScrollPct(1)" aria-label="速く">＋</button>
-            <span class="bpm" id="spdOut">${pct} %</span>
-          </div>
-          <p class="hint" id="speedNote" style="margin-top:7px"></p>
-        </div>
-        <div class="sgrp">
-          <div class="sgh">メトロノーム<span>クリックの速さ。スクロールには影響しません</span></div>
-          <div class="slider">
-            <button class="nudge" onclick="bumpBpm(-1)" aria-label="遅く">−</button>
-            <input type="range" id="bpmRange" min="30" max="260" value="${s.bpm}" oninput="setBpm(this.value)">
-            <button class="nudge" onclick="bumpBpm(1)" aria-label="速く">＋</button>
-            <span class="bpm" id="bpmOut">${s.bpm} BPM</span>
-          </div>
-          <div class="spdrow">
-            <span class="sl">拍子</span>
-            <span class="picker cp">${[2,3,4,6].map(n=>
-              `<button class="pk${n===top?' on':''}" onclick="setBeatTop(${n})">${n}拍子</button>`).join('')}</span>
-          </div>
-        </div>`;
-      view.appendChild(bar);
-      drawSpeedNote();
-    }
-
+    // 速さの窓は譜面の上に浮かせて出す（譜面を押し下げない・頭に飛ばない）
+    if (speedOpen){ view.appendChild(buildSpeedCard(s, speedOpen)); drawSpeedNote(); placeSpeedCard(); }
     if (!isViewer && audioOpen){
     const au = document.createElement('div');
     au.className = 'card';
@@ -4804,7 +4785,7 @@ function renderInner(){
     tip.style.marginTop = '18px';
     tip.textContent = (lyricsOnly ? '歌詞のみ表示中です。「歌詞のみ」をもう一度押すとコードが出ます。'
                                   : 'コード名をタップすると押さえ方が出ます。')
-                    + '譜面をタップすると自動スクロールが始まり、もう一度タップすると止まります。';
+                    + '譜面をタップすると自動スクロールが始まり、もう一度タップすると止まります。ダブルタップで速さの窓が出ます。';
     view.appendChild(tip);
     return;
   }
@@ -5336,7 +5317,7 @@ function bumpBpm(d){
 }
 function setScrollPct(v){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
-  const n = Math.max(1, Math.min(100, parseInt(v,10) || SCROLL_PCT_DEF));
+  const n = Math.max(1, Math.min(SCROLL_PCT_MAX, parseInt(v,10) || SCROLL_PCT_DEF));
   s.scrollPct = n;
   devSet('scrollPct', n);
   const o = document.getElementById('spdOut');
@@ -5348,7 +5329,7 @@ function setScrollPct(v){
 }
 function bumpScrollPct(d){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
-  const n = Math.max(1, Math.min(100, scrollPctOf(s) + d));
+  const n = Math.max(1, Math.min(SCROLL_PCT_MAX, scrollPctOf(s) + d));
   const r = document.getElementById('spdRange');
   if (r) r.value = n;
   setScrollPct(n);
@@ -5356,7 +5337,8 @@ function bumpScrollPct(d){
 function setBeatTop(n){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
   s.beat = n;
-  render();
+  // 組み直すと譜面が頭に戻るので、ボタンの色だけ変える
+  document.querySelectorAll('#speedCard .spdrow .pk').forEach(b=>b.classList.toggle('on', b.textContent === n + '拍子'));
   persist();
 }
 // 「1行はおよそ○秒」をその場で出す
@@ -5372,17 +5354,31 @@ function toggleScroll(){ scrolling ? stopScroll() : startScroll(); }
 // 「タップ」は click で受ける。指でなぞって画面を動かしたときは click にならないので、
 // 「なぞっても止めない」（2026-11-22 の決め事）はそのまま。
 // コード名（押さえ方を出す）やボタンを押したとき、文字を選んでいるときは切り替えない
+// ダブルタップは速さの窓を出す（2026-12-14 三好さんの要望）。1回目のタップは少し待って、
+// 2回目が来なければ自動スクロールの開始・停止にする
+const DBL_TAP_MS = 280;
+let tapTimer = null;
 function tapScroll(e){
   const t = e && e.target;
   if (t && t.closest && t.closest('.sc.c, button, a, input, textarea, select, label, [onclick]')) return;
   try{ if (String(window.getSelection() || '').trim()) return; }catch(err){}
-  toggleScroll();
+  // 速さの窓を閉じるためのタップでは切り替えない
+  if (Date.now() - speedClosedAt < 500 && !tapTimer) return;
+  if (tapTimer){
+    clearTimeout(tapTimer); tapTimer = null;
+    toggleSpeedCard(true);
+    return;
+  }
+  tapTimer = setTimeout(()=>{ tapTimer = null; toggleScroll(); }, DBL_TAP_MS);
 }
 // 自動スクロールの速さ（%）。BPM とは別もの。
 // 100% で「4秒に1行」。そこから 25% 下げるごとに倍の時間をかける
 //   100% = 4秒 / 75% = 8秒 / 50% = 16秒 / 25% = 32秒
 // ゆっくりのほうを細かく刻めるようにしてある。文字を大きくしても見え方は同じ
+// 100% より上は、100% の何倍の速さかをそのまま表す（140% ＝ 100% の1.4倍＝約2.9秒に1行）。
+// 100% でも遅いので上を足した（2026-12-14 三好さんの要望）。100% までの速さは変えていない
 const SCROLL_FULL_SEC  = 4;
+const SCROLL_PCT_MAX   = 140;
 const SCROLL_HALF_STEP = 25;
 const SCROLL_PCT_DEF   = 75;
 // 速さの決め方を変えたので、端末に覚えている数字も一度だけ既定に戻す
@@ -5394,12 +5390,14 @@ try{
 }catch(e){}
 function scrollPctOf(s){
   const n = s && parseInt(s.scrollPct, 10);
-  if (n && n >= 1) return Math.min(100, n);
+  if (n && n >= 1) return Math.min(SCROLL_PCT_MAX, n);
   const d = parseInt(devGet('scrollPct'), 10);
-  return (d && d >= 1) ? Math.min(100, d) : SCROLL_PCT_DEF;
+  return (d && d >= 1) ? Math.min(SCROLL_PCT_MAX, d) : SCROLL_PCT_DEF;
 }
 function secPerLineOf(s){
-  return SCROLL_FULL_SEC * Math.pow(2, (100 - scrollPctOf(s)) / SCROLL_HALF_STEP);
+  const p = scrollPctOf(s);
+  if (p > 100) return SCROLL_FULL_SEC * 100 / p;
+  return SCROLL_FULL_SEC * Math.pow(2, (100 - p) / SCROLL_HALF_STEP);
 }
 // 譜面1行ぶんの高さ。実際に出ている行から測る
 function sheetRowH(){
@@ -8125,18 +8123,90 @@ async function loadAudioSlot(song){
     </div>
     <p class="hint" id="songRecMsg" style="margin-top:7px"></p>`;
 }
-// スクロール速度の欄。BPM を押すと出て、閉じるまで出たまま
-let speedOpen = false;
-function toggleSpeedCard(){
-  speedOpen = !speedOpen;
-  render();
-  if (speedOpen){
-    const el = document.getElementById('speedCard');
-    if (el) el.scrollIntoView({behavior:'smooth', block:'nearest'});
+// 速さの窓。譜面の上に浮かせて出す（2026-12-14 三好さんの要望）
+//   自動スクロールの速さの窓と、メトロノームの窓に分けてある（両方だと画面を大きく取るため）
+//   出し方：上の「○% / ○ BPM」を押す、または譜面をダブルタップ。
+//           メトロノームが鳴っているときはメトロノームの窓、ふだんはスクロールの窓が出る
+//   閉じ方：窓の外をタップ、画面を上下に動かす、「閉じる」
+// 開け閉めで画面を組み直さないので、自動スクロール中でも今の位置のまま
+let speedOpen = false, speedClosedAt = 0;   // false / 'scroll' / 'metro'
+function speedModeNow(){ return metroOn ? 'metro' : 'scroll'; }
+function buildSpeedCard(s, mode){
+  const bar = document.createElement('div');
+  bar.className = 'card floatcard';
+  bar.id = 'speedCard';
+  bar.dataset.mode = mode;
+  const close = `<span class="sp"></span><button class="mini" onclick="toggleSpeedCard(false)">閉じる</button>`;
+  if (mode === 'metro'){
+    const top = s.beat || 4;
+    bar.innerHTML = headLine('メトロノーム', 'speed', close) +
+      `<div class="sgrp">
+        <div class="slider">
+          <button class="nudge" onclick="bumpBpm(-1)" aria-label="遅く">−</button>
+          <input type="range" id="bpmRange" min="30" max="260" value="${s.bpm}" oninput="setBpm(this.value)">
+          <button class="nudge" onclick="bumpBpm(1)" aria-label="速く">＋</button>
+          <span class="bpm" id="bpmOut">${s.bpm} BPM</span>
+        </div>
+        <div class="spdrow">
+          <span class="sl">拍子</span>
+          <span class="picker cp">${[2,3,4,6].map(n=>
+            `<button class="pk${n===top?' on':''}" onclick="setBeatTop(${n})">${n}拍子</button>`).join('')}</span>
+        </div>
+      </div>`;
+  } else {
+    const pct = scrollPctOf(s);
+    bar.innerHTML = headLine('自動スクロールの速さ', 'speed', close) +
+      `<div class="sgrp">
+        <div class="slider">
+          <button class="nudge" onclick="bumpScrollPct(-1)" aria-label="遅く">−</button>
+          <input type="range" id="spdRange" min="1" max="${SCROLL_PCT_MAX}" value="${pct}" oninput="setScrollPct(this.value)">
+          <button class="nudge" onclick="bumpScrollPct(1)" aria-label="速く">＋</button>
+          <span class="bpm" id="spdOut">${pct} %</span>
+        </div>
+        <p class="hint" id="speedNote" style="margin-top:7px"></p>
+      </div>`;
+  }
+  return bar;
+}
+// 見出しの下端に窓の上端をそろえる（見出しの高さは曲や画面幅で変わる）
+function placeSpeedCard(){
+  const c = document.getElementById('speedCard'), h = document.getElementById('hdr');
+  if (c && h) c.style.top = Math.round(h.getBoundingClientRect().bottom + 8) + 'px';
+}
+// 窓を出す・しまう。force：false＝閉じる / true＝いまの状態に合う窓 / 'scroll'・'metro'＝その窓
+// 何も渡さなければ、開いていれば閉じ、閉じていれば合う窓を出す
+function toggleSpeedCard(force){
+  let want;
+  if (force === false) want = false;
+  else if (force === 'scroll' || force === 'metro') want = force;
+  else if (force === true) want = speedModeNow();
+  else want = speedOpen ? false : speedModeNow();
+  const old = document.getElementById('speedCard');
+  if (old) old.remove();
+  speedOpen = want;
+  if (!want) speedClosedAt = Date.now();
+  const chip = document.getElementById('bpmChip');
+  if (chip) chip.classList.toggle('on', !!want);
+  const s = songs.find(x=>x.id===openSong);
+  if (want && s){
+    const view = document.getElementById('view');
+    if (view){ view.appendChild(buildSpeedCard(s, want)); drawSpeedNote(); placeSpeedCard(); }
   }
 }
-
-/* ---- メトロノーム。スクロールと同じ BPM で鳴るので、速さを耳で確かめられる ---- */
+// 窓の外を触ったら閉じる。指で上下に動かしたとき・ホイールでも閉じる。
+// 閉じるためのタップで自動スクロールが切り替わらないよう、時刻を控えて tapScroll で見る
+document.addEventListener('pointerdown', e=>{
+  if (!speedOpen) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('#speedCard, #bpmChip, #pop, #popbox')) return;
+  toggleSpeedCard(false);
+}, true);
+document.addEventListener('wheel', e=>{
+  if (!speedOpen) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('#speedCard')) return;
+  toggleSpeedCard(false);
+}, {capture:true, passive:true});/* ---- メトロノーム。スクロールと同じ BPM で鳴るので、速さを耳で確かめられる ---- */
 let metroCtx = null, metroTimer = null, metroOn = false, metroNext = 0, metroBeat = 0;
 function metroClick(at, accent){
   const o = metroCtx.createOscillator(), g = metroCtx.createGain();

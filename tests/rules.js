@@ -486,6 +486,7 @@ function check(group, name, pass, detail){
   await p.waitForTimeout(200);
   const lyr = p.locator('#sheet .sl').first();
   await lyr.click();                                  // 本物のクリック（タップ）
+  await p.waitForTimeout(400);                        // ダブルタップと見分けるため、1回タップは少し待ってから切り替わる（2026-12-14）
   const r1 = await p.evaluate(()=>({scrolling, btn:(document.getElementById('scrollBtn')||{}).textContent}));
   await p.waitForTimeout(600);
   const ry1 = await p.evaluate(()=>document.getElementById('main').scrollTop);
@@ -511,6 +512,7 @@ function check(group, name, pass, detail){
     el.click(); const o=scrolling; sel.removeAllRanges(); return o;
   });
   await p.locator('#sheet .sl').nth(3).click();       // もう一度タップ → 止まる
+  await p.waitForTimeout(400);
   const r5 = await p.evaluate(()=>({scrolling, btn:(document.getElementById('scrollBtn')||{}).textContent}));
   // 停止ボタン・開始ボタンは今までどおり
   const r6 = await p.evaluate(()=>{ toggleScroll(); const a=scrolling; toggleScroll(); return a && !scrolling; });
@@ -599,8 +601,9 @@ function check(group, name, pass, detail){
   check('T','どの操作でも原曲キー・鳴る音は A♭ のまま', T.every(x=>x.key==='A♭' && x.sound==='A♭'), T.map(x=>x.key+'/'+x.sound).join(' '));
   check('T','どの操作でも食い違いは出ない', T.every(x=>!x.off), T.filter(x=>x.off).map(x=>x.tag).join('、'));
   check('T','カポ1の押さえる形では、譜面・表示・コードを入れるが G', T[1].text==='G' && T[1].view==='G' && T[1].pal==='G', JSON.stringify(T[1]));
-  check('T','鳴る音に切り替えると、譜面・表示・コードを入れるが Ab（原曲キー）', T[2].text==='Ab' && T[2].view==='Ab' && T[2].pal==='Ab', JSON.stringify(T[2]));
-  check('T','鳴る音のままカポを変えても、譜面・表示・コードを入れるは Ab のまま', T[3].text==='Ab' && T[3].view==='Ab' && T[3].pal==='Ab', JSON.stringify(T[3]));
+  // 2026-12-14 から「譜面の音」は編集画面で見比べるためだけ。曲の画面（view）はいつもカポの押さえる形
+  check('T','鳴る音に切り替えると、譜面・コードを入れるが Ab（原曲キー）。曲の画面はカポ1の形 G', T[2].text==='Ab' && T[2].view==='G' && T[2].pal==='Ab', JSON.stringify(T[2]));
+  check('T','鳴る音のままカポを変えても、譜面・コードを入れるは Ab のまま。曲の画面はカポ2の形 G♭', T[3].text==='Ab' && await same(T[3].view,'Gb') && T[3].pal==='Ab', JSON.stringify(T[3]));
   let ok4 = await same(T[4].text,'Gb') && await same(T[4].view,'Gb') && await same(T[4].pal,'Gb');
   check('T','押さえる形に戻すと、カポ2の形（G♭）で譜面・表示・コードを入れるがそろう', ok4 && T[4].capo===2, JSON.stringify(T[4]));
   check('T','曲の画面でカポ3にすると、表示は F（A♭ の3つ下）', await same(tt.songView,'F'), tt.songView);
@@ -880,6 +883,74 @@ function check(group, name, pass, detail){
   check('Y','曲名を入れて歌詞から始まる譜面を登録しても、1行目の歌詞が残る', yy.lyric==='登録テストY1|あの日見た空\nC  G  Am\nかきくけこ', yy.lyric);
   check('Y','1行目が曲名の欄と同じなら、曲名の行として本文から外す', yy.same==='登録テストY2|C  G\nさしすせそ', yy.same);
   check('Y','曲名の欄が空なら、これまでどおり1行目を曲名にする', yy.empty==='登録テストY3|C  G\nたちつてと', yy.empty);
+
+  console.log('\n【Z】自動スクロールの速さ・浮かぶ速さの窓・曲の画面のカポ（2026-12-14 追加）');
+  const zz = await p.evaluate(async (TP)=>{
+    const o={}, n0 = songs.length, wait = ms=>new Promise(r=>setTimeout(r, ms));
+    const long = Array(40).fill(TP).join('\n\n');
+    const s = {id:'zz1', title:'zz1', artist:'', folder:'t', key:'C', capo:0, bpm:100, barsPerLine:8,
+      transpose:0, plays:0, v:2, sv:2, text:long, scrollPct:75};
+    songs.push(s);
+    // 速さ：100% までは今までどおり、上は 140% まで（100% の何倍か）
+    o.sec = [75,100,120,140].map(n=>{ s.scrollPct = n; return secPerLineOf(s).toFixed(2); }).join(' ');
+    s.scrollPct = 999; o.cap = scrollPctOf(s); s.scrollPct = 75;
+    editing = null; openSong = s.id; speedOpen = false; render();
+    o.max = (()=>{ toggleSpeedCard('scroll'); const r = document.getElementById('spdRange'); const m = r && r.max; toggleSpeedCard(false); return m; })();
+    // 窓の開け閉め・拍子の変更で譜面が頭に戻らない
+    const main = document.getElementById('main');
+    main.scrollTop = 900; const top0 = main.scrollTop;
+    toggleSpeedCard();
+    const card = document.getElementById('speedCard');
+    o.fixed = card && getComputedStyle(card).position === 'fixed';
+    o.scrollOnly = !!document.getElementById('spdRange') && !document.getElementById('bpmRange');
+    o.chipOn = document.getElementById('bpmChip').classList.contains('on');
+    o.keepOpen = main.scrollTop === top0;
+    toggleSpeedCard(false);
+    metroOn = true; toggleSpeedCard(true);
+    o.metroOnly = !!document.getElementById('bpmRange') && !document.getElementById('spdRange');
+    setBeatTop(3);
+    o.beat = s.beat === 3 && [...document.querySelectorAll('#speedCard .pk.on')].map(b=>b.textContent).join() === '3拍子';
+    o.keepBeat = main.scrollTop === top0;
+    metroOn = false;
+    // 窓の外を触ると閉じ、そのタップでは自動スクロールが切り替わらない
+    const sheet = document.getElementById('sheet');
+    sheet.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+    o.closed = !speedOpen && !document.getElementById('speedCard');
+    tapScroll({target: sheet}); await wait(350);
+    o.noToggle = !scrolling;
+    // 1回タップ：少し待ってから自動スクロール開始。ダブルタップ：窓が出て、スクロールは切り替わらない
+    await wait(300);
+    tapScroll({target: sheet}); o.notYet = !scrolling; await wait(350);
+    o.started = scrolling; stopScroll();
+    tapScroll({target: sheet}); await wait(60); tapScroll({target: sheet}); await wait(350);
+    o.dbl = speedOpen === 'scroll' && !scrolling;
+    toggleSpeedCard(false);
+    // 曲の画面のカポ：「譜面の音」に関係なく押さえる形で出る。編集画面の確認窓は書いたまま
+    const chords = ()=>[...document.querySelectorAll('#sheet .sc.c')].slice(0,4).map(e=>e.textContent.trim()).join(' ');
+    const T = 'A       D       E       A\nあさのひかり';
+    for (const base of ['play','sound']){
+      const t = {id:'zzc_'+base, title:'zzc_'+base, artist:'', folder:'t', key:'A', capo:0, bpm:100, barsPerLine:8,
+        transpose:0, plays:0, v:2, sv:2, text:T, capoBase:base};
+      songs.push(t); openSong = t.id; render(); setCapo(2);
+      o['view_'+base] = chords();
+    }
+    openSong = null; editSong('zzc_sound'); livePreview();
+    o.editPrev = [...document.querySelectorAll('#editPrev .at-c')].slice(0,4).map(e=>e.textContent.trim()).join(' ');
+    o.share = shareablePayload([{id:'x', text:'', capo:2}])[0].capoBase;
+    cancelEdit();
+    songs.splice(n0); openSong = null; editing = null; speedOpen = false; tab = 'list'; persist(); render();
+    return o;
+  }, T_PLAIN);
+  check('Z','自動スクロールは 75%=8秒・100%=4秒は今までどおり、120%・140% は 100% の1.2倍・1.4倍', zz.sec==='8.00 4.00 3.33 2.86', zz.sec);
+  check('Z','速さの上限は 140%（ゲージの右端も 140）', zz.cap===140 && zz.max==='140', zz.cap+' / '+zz.max);
+  check('Z','速さの窓は譜面の上に浮かび、開いても譜面の位置が頭に戻らない', zz.fixed && zz.keepOpen && zz.chipOn, JSON.stringify([zz.fixed, zz.keepOpen, zz.chipOn]));
+  check('Z','ふだんはスクロールの速さだけ、メトロノームが鳴っているときはメトロノームだけの窓', zz.scrollOnly && zz.metroOnly, JSON.stringify([zz.scrollOnly, zz.metroOnly]));
+  check('Z','拍子を変えても譜面が頭に戻らない', zz.beat && zz.keepBeat, JSON.stringify([zz.beat, zz.keepBeat]));
+  check('Z','窓の外を触ると閉じ、そのタップでは自動スクロールが切り替わらない', zz.closed && zz.noToggle, JSON.stringify([zz.closed, zz.noToggle]));
+  check('Z','譜面を1回タップすると少し待って開始、ダブルタップは速さの窓（スクロールは切り替わらない）', zz.notYet && zz.started && zz.dbl, JSON.stringify([zz.notYet, zz.started, zz.dbl]));
+  check('Z','曲の画面はカポ2で押さえる形（A→G）。「譜面の音」が鳴る音の曲も同じ', zz.view_play==='G C D G' && zz.view_sound==='G C D G', zz.view_play+' / '+zz.view_sound);
+  check('Z','編集画面の確認窓は、鳴る音にしていれば原曲キーのまま', zz.editPrev==='A D E A', zz.editPrev);
+  check('Z','共有リンクで「譜面の音」が無い曲は押さえる形として渡す', zz.share==='play', zz.share);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
