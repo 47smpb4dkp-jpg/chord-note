@@ -951,6 +951,14 @@ function check(group, name, pass, detail){
   check('Z','曲の画面はカポ2で押さえる形（A→G）。「譜面の音」が鳴る音の曲も同じ', zz.view_play==='G C D G' && zz.view_sound==='G C D G', zz.view_play+' / '+zz.view_sound);
   check('Z','編集画面の確認窓は、鳴る音にしていれば原曲キーのまま', zz.editPrev==='A D E A', zz.editPrev);
   check('Z','共有リンクで「譜面の音」が無い曲は押さえる形として渡す', zz.share==='play', zz.share);
+  const zm = await p.evaluate(async ()=>{
+    const s = {id:'zm1', title:'zm1', artist:'', folder:'t', key:'C', capo:0, bpm:120, barsPerLine:8, transpose:0, plays:0, v:2, sv:2, text:'C\nあ'};
+    songs.push(s); openSong = s.id; render();
+    startMetro(); const same = !!metroCtx && metroCtx === gtCtx && metroOn && !!metroTimer; stopMetro();
+    songs.splice(songs.indexOf(s), 1); openSong = null; render();
+    return same;
+  });
+  check('Z','メトロノームはコードの音と同じ出口で鳴らす（iPhone で鳴らないことがあった）', zm===true, zm);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);

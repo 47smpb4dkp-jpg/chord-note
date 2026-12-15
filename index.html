@@ -2928,7 +2928,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261214-21';
+const APP_BUILD = 'V261216-06';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -7525,6 +7525,8 @@ const gtCache = {};
 function gtContext(){
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
+  // iPhone のマナーモードでも鳴らす（Safari 16.4 から。ほかのブラウザでは何もしない）
+  try{ if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; }catch(e){}
   if (!gtCtx){
     gtCtx = new AC();
     gtOut = gtCtx.createGain(); gtOut.gain.value = 0.9;
@@ -7547,7 +7549,7 @@ function gtContext(){
     lp.connect(comp); lp.connect(room); room.connect(wet); wet.connect(comp);
     comp.connect(gtCtx.destination);
   }
-  if (gtCtx.state === 'suspended') gtCtx.resume();
+  if (gtCtx.state !== 'running'){ try{ gtCtx.resume(); }catch(e){} }   // iPhone は 'interrupted' になることもある
   return gtCtx;
 }
 /* 弦ごとの鳴り方（2026-12-04 三好さんの要望：同じ高さの音でも、弦が違えば少し違って聞こえるように）
@@ -8231,10 +8233,9 @@ function metroTick(){
 }
 function startMetro(){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC){ alertShare('この端末では音を鳴らせません'); return; }
-  if (!metroCtx) metroCtx = new AC();
-  if (metroCtx.state === 'suspended') metroCtx.resume();
+  // コードの音と同じ出口を使う（2026-12-16：iPhone で別の出口を作ると鳴らないことがあった）
+  metroCtx = gtContext();
+  if (!metroCtx){ alertShare('この端末では音を鳴らせません'); return; }
   metroOn = true; metroBeat = 0;
   metroNext = metroCtx.currentTime + 0.08;
   metroTimer = setInterval(metroTick, 25);
