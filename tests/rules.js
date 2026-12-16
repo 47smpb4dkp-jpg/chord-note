@@ -1028,6 +1028,45 @@ function check(group, name, pass, detail){
   check('Z','編集画面では押せない', zt.editOff, zt.editOff);
   check('Z','進行の画面では進行の BPM を変え（曲の BPM は変えない）、160 で止まる', zt.progOn && zt.prog && zt.progCap, JSON.stringify([zt.progOn, zt.prog, zt.progCap]));
   check('Z','共有リンクではメトロノーム・TAP・BPM を出さない', zt.viewer && zt.viewerWin, JSON.stringify([zt.viewer, zt.viewerWin]));
+  console.log('\n【Z】チューナー（2026-12-17 追加）');
+  const zu = await p.evaluate(async ()=>{
+    const o = {}, wait = ms=>new Promise(r=>setTimeout(r, ms)), sr = 48000, N = 2048;
+    const gen = (f, harm)=>{ const a = new Float32Array(N);
+      for (let i=0;i<N;i++){ let v=0; harm.forEach((h,k)=>{ v += h*Math.sin(2*Math.PI*f*(k+1)*i/sr + k); }); a[i] = v*0.3; } return a; };
+    // 6本の開放弦と A4＋10セント。基音だけ・倍音つき・2倍音が強い音のどれでも 1 セント以内
+    const fs = [82.41,110,146.83,196,246.94,329.63,440*Math.pow(2,10/1200)];
+    let worst = 0;
+    for (const f of fs) for (const h of [[1],[1,0.7,0.5,0.35,0.2],[0.4,1,0.6,0.3]]){
+      const g = detectPitch(gen(f, h), sr); worst = Math.max(worst, g ? Math.abs(1200*Math.log2(g/f)) : 999);
+    }
+    o.acc = worst < 1;
+    o.quiet = detectPitch(new Float32Array(N), sr) === null;
+    o.names = [82.41,110,146.83,196,246.94,329.63].map(f=>{ const p = pitchToNote(f); return tunerNoteName(p.note)+(Math.floor(p.note/12)-1)+tunerStringOf(p.note); }).join(' ');
+    // コードの画面：ルート音の上に横幅いっぱい
+    go('ch');
+    const card = document.getElementById('tunerCard'), root = document.getElementById('rootPick');
+    o.place = !!card && !!(card.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && Math.abs(card.getBoundingClientRect().width - root.getBoundingClientRect().width) < 2;
+    // 音を流すと音名とずれが出る。組み直しても続く。ぴったりなら緑
+    const ctx = gtContext(), osc = ctx.createOscillator();
+    osc.frequency.value = 110 * Math.pow(2, -15/1200); osc.start(); tunerAttach(osc);
+    await wait(1000);
+    o.flat = document.getElementById('tunName').textContent === 'A2' && document.getElementById('tunFlat').classList.contains('on')
+      && /5弦/.test(document.getElementById('tunSub').textContent) && parseFloat(document.getElementById('tunNeedle').style.left) < 45;
+    setRoot('D'); osc.frequency.value = 110; await wait(900);
+    o.ok = document.getElementById('tunerCard').classList.contains('ok') && document.getElementById('tunerBtn').textContent.includes('止める');
+    osc.stop(); await wait(1500);
+    o.silent = !document.getElementById('tunerCard').classList.contains('live');
+    // ほかの画面に移ると止まる
+    go('list'); o.stop = !tunerOn && !tunerAn;
+    setRoot('C'); go('list');
+    return o;
+  });
+  check('Z','音の高さは開放弦6本と A4+10セントで 1 セント以内（倍音つき・2倍音が強い音でも）。無音は測らない', zu.acc && zu.quiet, JSON.stringify([zu.acc, zu.quiet]));
+  check('Z','開放弦は E2 A2 D3 G3 B3 E4 と弦の番号', zu.names==='E26弦 A25弦 D34弦 G33弦 B32弦 E41弦', zu.names);
+  check('Z','チューナーはコードの画面のルート音の上、横幅いっぱい', zu.place, zu.place);
+  check('Z','低い音は ♭ が光り針が左、ぴったりなら緑。ルート音を変えて組み直しても止まらない', zu.flat && zu.ok, JSON.stringify([zu.flat, zu.ok]));
+  check('Z','音が止まれば針は戻り、ほかの画面に移るとマイクを止める', zu.silent && zu.stop, JSON.stringify([zu.silent, zu.stop]));
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
