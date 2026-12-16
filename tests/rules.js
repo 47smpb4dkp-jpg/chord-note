@@ -899,15 +899,15 @@ function check(group, name, pass, detail){
     // 窓の開け閉め・拍子の変更で譜面が頭に戻らない
     const main = document.getElementById('main');
     main.scrollTop = 900; const top0 = main.scrollTop;
-    toggleSpeedCard();
+    toggleSpeedCard(true);
     const card = document.getElementById('speedCard');
     o.fixed = card && getComputedStyle(card).position === 'fixed';
-    o.scrollOnly = !!document.getElementById('spdRange') && !document.getElementById('bpmRange');
+    o.scrollOnly = !!document.getElementById('spdRange') && !document.getElementById('bpmRow');
     o.chipOn = document.getElementById('bpmChip').classList.contains('on');
     o.keepOpen = main.scrollTop === top0;
     toggleSpeedCard(false);
-    metroOn = true; toggleSpeedCard(true);
-    o.metroOnly = !!document.getElementById('bpmRange') && !document.getElementById('spdRange');
+    metroOn = true; toggleSpeedCard();
+    o.metroOnly = !!document.getElementById('bpmRow') && !!document.getElementById('spdRange') && !document.querySelector('#speedCard #bpmRange');
     setBeatTop(3);
     o.beat = s.beat === 3 && [...document.querySelectorAll('#speedCard .pk.on')].map(b=>b.textContent).join() === '3拍子';
     o.keepBeat = main.scrollTop === top0;
@@ -944,7 +944,7 @@ function check(group, name, pass, detail){
   check('Z','自動スクロールは 75%=8秒・100%=4秒は今までどおり、120%・140% は 100% の1.2倍・1.4倍', zz.sec==='8.00 4.00 3.33 2.86', zz.sec);
   check('Z','速さの上限は 140%（ゲージの右端も 140）', zz.cap===140 && zz.max==='140', zz.cap+' / '+zz.max);
   check('Z','速さの窓は譜面の上に浮かび、開いても譜面の位置が頭に戻らない', zz.fixed && zz.keepOpen && zz.chipOn, JSON.stringify([zz.fixed, zz.keepOpen, zz.chipOn]));
-  check('Z','ふだんはスクロールの速さだけ、メトロノームが鳴っているときはメトロノームだけの窓', zz.scrollOnly && zz.metroOnly, JSON.stringify([zz.scrollOnly, zz.metroOnly]));
+  check('Z','ダブルタップはスクロールの速さだけ、上の「%/BPM」はスクロール・BPM（−/＋）・拍子をまとめた窓', zz.scrollOnly && zz.metroOnly, JSON.stringify([zz.scrollOnly, zz.metroOnly]));
   check('Z','拍子を変えても譜面が頭に戻らない', zz.beat && zz.keepBeat, JSON.stringify([zz.beat, zz.keepBeat]));
   check('Z','窓の外を触ると閉じ、そのタップでは自動スクロールが切り替わらない', zz.closed && zz.noToggle, JSON.stringify([zz.closed, zz.noToggle]));
   check('Z','譜面を1回タップすると少し待って開始、ダブルタップは速さの窓（スクロールは切り替わらない）', zz.notYet && zz.started && zz.dbl, JSON.stringify([zz.notYet, zz.started, zz.dbl]));
@@ -959,6 +959,75 @@ function check(group, name, pass, detail){
     return same;
   });
   check('Z','メトロノームはコードの音と同じ出口で鳴らす（iPhone で鳴らないことがあった）', zm===true, zm);
+  console.log('\n【Z】TAP ランプ（2026-12-17 追加）');
+  const zt = await p.evaluate(async ()=>{
+    const o = {}, wait = ms=>new Promise(r=>setTimeout(r, ms));
+    const tap = ()=>document.getElementById('tapLamp').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, cancelable:true}));
+    const long = Array(40).fill('C       G\nあさのひかり').join('\n\n');
+    const s = {id:'zt1', title:'zt1', artist:'', folder:'t', key:'C', capo:0, bpm:90, beat:4, barsPerLine:8, transpose:0, plays:0, v:2, sv:2, text:long, scrollPct:75};
+    songs.push(s);
+    tab = 'list'; openSong = null; editing = null; render();
+    const L = ()=>document.getElementById('tapLamp');
+    o.listOff = !!L() && L().disabled;
+    o.cols = document.getElementById('tabs').children.length === document.getElementById('tabs').style.gridTemplateColumns.match(/repeat\((\d+)/)[1] * 1;
+    openSong = s.id; render();
+    o.songOn = !L().disabled && document.getElementById('tapBpm').textContent === '90';
+    // 2回だけ叩いても変わらない
+    tapTimes = []; tap(); await wait(500); tap(); o.two = s.bpm === 90;
+    // 4回そろえて叩くと 120 前後
+    await wait(500); tap(); await wait(500); tap();
+    o.four = s.bpm >= 114 && s.bpm <= 126 && document.getElementById('tapBpm').textContent === String(s.bpm)
+      && document.getElementById('bpmChip').textContent.includes(s.bpm + ' BPM');
+    const b4 = s.bpm;
+    // リズムが崩れた1回では変わらない（そろっている分だけで数え直す）
+    await wait(1300); tap(); o.uneven = s.bpm === b4;
+    // 2秒あくと数え直し
+    await wait(2100); tap(); await wait(300); tap(); o.reset = s.bpm === b4;
+    // 叩いたあとは点滅が続く
+    let lit = 0; const mo = new MutationObserver(()=>{ if (L() && L().classList.contains('lit')) lit++; });
+    const watch = ()=>{ lit = 0; mo.observe(document.getElementById('tabs'), {attributes:true, subtree:true, attributeFilter:['class']}); };
+    tapTimes = []; s.bpm = 120;
+    watch(); tap(); await wait(500); tap(); await wait(500); tap(); await wait(900); mo.disconnect();
+    o.glow = lit >= 4;
+    await wait(4500);
+    // 自動スクロール中はその BPM で点滅し、ランプを叩いても止まらない
+    watch(); startScroll(); await wait(1300); mo.disconnect();
+    o.scrollBlink = lit >= 2;
+    tap(); await wait(100); o.keepScroll = scrolling; stopScroll();
+    await wait(300); watch(); await wait(800); mo.disconnect(); o.offAfter = lit === 0 && !L().classList.contains('lit');
+    // メトロノーム中は鳴る音に合わせて点滅
+    watch(); startMetro(); await wait(1300); mo.disconnect(); stopMetro();
+    o.metroBlink = lit >= 2;
+    // 編集画面では押せない
+    editing = s.id; render(); o.editOff = L().disabled; editing = null;
+    // 進行の画面：進行の BPM を変える（50〜160 に収める）
+    openSong = null; go('prog');
+    o.progOn = !L().disabled && document.getElementById('tapBpm').textContent === String(progBpm);
+    const pb = progBpm, sb = s.bpm; tapTimes = [];
+    tap(); await wait(400); tap(); await wait(400); tap(); await wait(400); tap();
+    o.prog = progBpm >= 142 && progBpm <= 158 && +document.getElementById('progBpmRange').value === progBpm && s.bpm === sb;
+    tapTimes = []; tap(); await wait(150); tap(); await wait(150); tap();
+    o.progCap = progBpm === 160;
+    setProgBpm(pb);
+    // 共有リンク（閲覧モード）：メトロノームも TAP も出さない
+    isViewer = true; tab = 'list'; openSong = s.id; render();
+    o.viewer = !L() && !document.getElementById('metroBtn') && !document.getElementById('bpmChip').textContent.includes('BPM');
+    toggleSpeedCard(); o.viewerWin = !!document.getElementById('spdRange') && !document.getElementById('bpmRow'); toggleSpeedCard(false);
+    isViewer = false;
+    songs.splice(songs.indexOf(s), 1); openSong = null; tab = 'list'; render();
+    return o;
+  });
+  check('Z','TAP は楽曲リストでは押せず、フッターの列の数も合っている', zt.listOff && zt.cols, JSON.stringify([zt.listOff, zt.cols]));
+  check('Z','曲の画面では押せて、その曲の BPM を出す', zt.songOn, zt.songOn);
+  check('Z','2回叩いただけでは BPM は変わらない', zt.two, zt.two);
+  check('Z','0.5秒おきに4回叩くと約120 BPM（ランプ・上の表示も同じ数）', zt.four, zt.four);
+  check('Z','リズムの崩れた1回・2秒あけた叩き直しの2回では変わらない', zt.uneven && zt.reset, JSON.stringify([zt.uneven, zt.reset]));
+  check('Z','叩いたあとも点滅が続く', zt.glow, zt.glow);
+  check('Z','自動スクロール中は点滅し、TAP を叩いてもスクロールは止まらない。止めたら消える', zt.scrollBlink && zt.keepScroll && zt.offAfter, JSON.stringify([zt.scrollBlink, zt.keepScroll, zt.offAfter]));
+  check('Z','メトロノーム中は鳴る音に合わせて点滅', zt.metroBlink, zt.metroBlink);
+  check('Z','編集画面では押せない', zt.editOff, zt.editOff);
+  check('Z','進行の画面では進行の BPM を変え（曲の BPM は変えない）、160 で止まる', zt.progOn && zt.prog && zt.progCap, JSON.stringify([zt.progOn, zt.prog, zt.progCap]));
+  check('Z','共有リンクではメトロノーム・TAP・BPM を出さない', zt.viewer && zt.viewerWin, JSON.stringify([zt.viewer, zt.viewerWin]));
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
