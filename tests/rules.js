@@ -1051,22 +1051,36 @@ function check(group, name, pass, detail){
     const ctx = gtContext(), osc = ctx.createOscillator();
     osc.frequency.value = 110 * Math.pow(2, -15/1200); osc.start(); tunerAttach(osc);
     await wait(1000);
-    o.flat = document.getElementById('tunName').textContent === 'A2' && document.getElementById('tunFlat').classList.contains('on')
-      && /5弦/.test(document.getElementById('tunSub').textContent) && parseFloat(document.getElementById('tunNeedle').style.left) < 45;
+    o.flat = document.getElementById('tunName').textContent === 'A2' && /^♭ -1\d 低い$/.test(document.getElementById('tunCents').textContent)
+      && document.getElementById('tunStr').textContent === '5弦' && parseFloat(document.getElementById('tunNeedle').style.left) < 45;
     setRoot('D'); osc.frequency.value = 110; await wait(900);
-    o.ok = document.getElementById('tunerCard').classList.contains('ok') && document.getElementById('tunerBtn').textContent.includes('止める');
+    o.ok = document.getElementById('tunerCard').classList.contains('ok') && document.getElementById('tunerBtn').textContent === 'ON';
+    // 基準の高さ：ボタンを押すと上に +5〜+1、まん中 ±0、下に −1〜−5。442 にすると 442Hz の音が「A ぴったり」、440Hz は低く出る
+    openTunerCal();
+    o.calRows = [...document.querySelectorAll('#tunCalPop button')].map(b=>b.textContent.replace(/\s+/g,'')).join(',');
+    o.calCur = (document.querySelector('#tunCalPop button.cur') || {}).textContent;
+    setTunerA4(442); o.calClosed = !document.getElementById('tunCalPop') && /442/.test(document.getElementById('tunCalBtn').textContent) && tunerA4() === 442;
+    osc.frequency.value = 442; await wait(900);
+    o.cal442 = document.getElementById('tunerCard').classList.contains('ok') && document.getElementById('tunName').textContent === 'A4';
+    osc.frequency.value = 440; await wait(900);
+    o.cal440 = /^♭ -/.test(document.getElementById('tunCents').textContent);
+    // 音叉：基準の高さの A を鳴らし、もう一度押すと止まる
+    toggleFork(); o.fork = !!forkOsc && forkOsc.o.frequency.value === 442 && document.getElementById('tunFork').classList.contains('on');
+    toggleFork(); o.forkOff = !forkOsc && !document.getElementById('tunFork').classList.contains('on');
+    setTunerA4(440); o.calBack = tunerA4() === 440 && localStorage.getItem('tunerA4') === null;
     osc.stop(); await wait(1500);
     o.silent = !document.getElementById('tunerCard').classList.contains('live');
     // ほかの画面に移ると止まる
-    go('list'); o.stop = !tunerOn && !tunerAn;
+    startFork(); go('list'); o.stop = !tunerOn && !tunerAn && !forkOsc;
     setRoot('C'); go('list');
     return o;
   });
   check('Z','音の高さは開放弦6本と A4+10セントで 1 セント以内（倍音つき・2倍音が強い音でも）。無音は測らない', zu.acc && zu.quiet, JSON.stringify([zu.acc, zu.quiet]));
   check('Z','開放弦は E2 A2 D3 G3 B3 E4 と弦の番号', zu.names==='E26弦 A25弦 D34弦 G33弦 B32弦 E41弦', zu.names);
   check('Z','チューナーはコードの画面のルート音の上、横幅いっぱい', zu.place, zu.place);
-  check('Z','低い音は ♭ が光り針が左、ぴったりなら緑。ルート音を変えて組み直しても止まらない', zu.flat && zu.ok, JSON.stringify([zu.flat, zu.ok]));
-  check('Z','音が止まれば針は戻り、ほかの画面に移るとマイクを止める', zu.silent && zu.stop, JSON.stringify([zu.silent, zu.stop]));
+  check('Z','低い音は「♭ −○ 低い」で針が左、ぴったりなら緑で ON のまま。ルート音を変えて組み直しても止まらない', zu.flat && zu.ok, JSON.stringify([zu.flat, zu.ok]));
+  check('Z','音が止まれば針は戻り、ほかの画面に移るとマイクと音叉を止める', zu.silent && zu.stop, JSON.stringify([zu.silent, zu.stop]));
+  check('Z','基準の高さの一覧は 445〜435Hz（上が＋、下が−）で、今の値に色が付く', zu.calRows==='445Hz+5,444Hz+4,443Hz+3,442Hz+2,441Hz+1,440Hz±0,439Hz-1,438Hz-2,437Hz-3,436Hz-4,435Hz-5' && /440/.test(zu.calCur), zu.calRows+' / '+zu.calCur);   check('Z','基準を 442Hz にすると 442Hz が A ぴったり・440Hz は低いと出る。440 に戻すと端末の記憶も消える', zu.calClosed && zu.cal442 && zu.cal440 && zu.calBack, JSON.stringify([zu.calClosed, zu.cal442, zu.cal440, zu.calBack]));   check('Z','音叉は基準の高さの A を鳴らし、もう一度押すと止まる', zu.fork && zu.forkOff, JSON.stringify([zu.fork, zu.forkOff]));
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
