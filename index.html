@@ -105,21 +105,20 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #tabs .tapl:disabled{opacity:.35}
 /* チューナー（2026-12-17）。コードの画面のルート音の上。上下2段で、ルート音のボタン2行ぶんの高さ */
 .tuner{margin-bottom:16px;padding:6px 12px 3px}
-.tunrow{display:flex;align-items:center;gap:8px;min-height:34px}
+.tunrow{display:flex;align-items:center;gap:6px;min-height:34px}
 .tunrow .sp{flex:1}
-.tunnote{font-family:var(--font-mono);font-size:1.75rem;font-weight:700;line-height:1;min-width:2.1em;color:var(--fg-dim)}
+.tunnote{font-family:var(--font-mono);font-size:1.75rem;font-weight:700;line-height:1;min-width:1.65em;color:var(--fg-dim)}
 .tunnote small{font-size:.8rem;color:var(--fg-dim);margin-left:1px}
 .tuninfo{display:flex;flex-direction:column;line-height:1.25;font-size:.74rem;color:var(--fg-dim);min-width:0}
 .tuninfo b{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tuner.live .tunnote{color:var(--fg)}
 .tuner.live .tuninfo b{color:#e08a00}
 .tuner.live.ok .tunnote,.tuner.live.ok .tuninfo b{color:#2ea043}
-.tunbtn{border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:.74rem;background:var(--surface);white-space:nowrap}
+.tunbtn{border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:.74rem;background:var(--surface);white-space:nowrap}
 .tunbtn.on{border-color:var(--accent);color:var(--accent);font-weight:700}
-.tunsw{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:3px 9px 3px 4px;font-size:.72rem;font-weight:700;color:var(--fg-dim);background:var(--surface)}
-.tunsw i{width:16px;height:16px;border-radius:50%;background:var(--line);transition:background-color .15s}
-.tunsw.on{border-color:#2ea043;color:#2ea043}
-.tunsw.on i{background:#2ea043}
+/* ON/OFF は押すと何が起きるかを書く：止まっているときは「ON」、動いている間は緑に点いて「OFF」 */
+.tunsw{flex:none;min-width:3.9em;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:.8rem;font-weight:700;color:var(--fg);background:var(--surface);transition:background-color .15s}
+.tunsw.on{border-color:#2ea043;background:#2ea043;color:#fff}
 .tunmeter{position:relative;height:24px;margin:3px 2px 0;border-bottom:1px solid var(--line)}
 .tunmeter i{position:absolute;bottom:0;width:1px;height:7px;background:var(--fg-dim);opacity:.45}
 .tunmeter i.big{height:14px;opacity:.8}
@@ -2980,7 +2979,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261217-09';
+const APP_BUILD = 'V261217-10';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -8435,11 +8434,11 @@ function tunerCardHtml(){
   return `<div class="card tuner" id="tunerCard">
     <div class="tunrow">
       <span class="tunnote" id="tunName">—</span>
-      <span class="tuninfo"><span id="tunStr"></span><b id="tunCents">${tunerOn ? '弦を鳴らしてください' : 'ON で開始'}</b></span>
+      <button class="tunsw${tunerOn ? ' on' : ''}" id="tunerBtn" onclick="toggleTuner()" aria-pressed="${tunerOn}" aria-label="チューナー">${tunerOn ? 'OFF' : 'ON'}</button>
+      <span class="tuninfo"><span id="tunStr"></span><b id="tunCents">${tunerOn ? '弦を鳴らしてください' : ''}</b></span>
       <span class="sp"></span>
       <button class="tunbtn" id="tunCalBtn" onclick="openTunerCal()" aria-label="基準の高さを選ぶ">A=<b>${tunerA4()}</b>Hz</button>
       <button class="tunbtn${forkOsc ? ' on' : ''}" id="tunFork" onclick="toggleFork()" aria-label="音叉の音（A）を鳴らす">音叉</button>
-      <button class="tunsw${tunerOn ? ' on' : ''}" id="tunerBtn" onclick="toggleTuner()" aria-pressed="${tunerOn}" aria-label="チューナー"><i></i>${tunerOn ? 'ON' : 'OFF'}</button>
     </div>
     <div class="tunmeter">${ticks.join('')}<div class="tunzone"></div><div class="tunneedle" id="tunNeedle"></div></div>
     <div class="tunscale">${[-50,-25,0,25,50].map(c=>`<span style="left:${50 + c}%">${c > 0 ? '+' + c : c}</span>`).join('')}</div>
@@ -8482,7 +8481,7 @@ function tunerNoteName(note){ return SHARP[((note % 12) + 12) % 12]; }
 function tunerStringOf(note){ const s = TUNER_STRINGS.find(x=>x[0] === note); return s ? s[1] : ''; }
 function drawTunerBtn(){
   const b = document.getElementById('tunerBtn');
-  if (b){ b.classList.toggle('on', tunerOn); b.setAttribute('aria-pressed', tunerOn); b.innerHTML = '<i></i>' + (tunerOn ? 'ON' : 'OFF'); }
+  if (b){ b.classList.toggle('on', tunerOn); b.setAttribute('aria-pressed', tunerOn); b.textContent = tunerOn ? 'OFF' : 'ON'; }
 }
 // 表示する。v＝{note, cents, freq} / null（聞こえていない）
 function drawTuner(v){
@@ -8493,7 +8492,7 @@ function drawTuner(v){
   if (!v){
     card.classList.remove('ok');
     needle.style.left = '50%';
-    if (!tunerOn){ name.textContent = '—'; str.textContent = ''; cen.textContent = 'ON で開始'; }
+    if (!tunerOn){ name.textContent = '—'; str.textContent = ''; cen.textContent = ''; }
     else if (tunerNote == null){ cen.textContent = '弦を鳴らしてください'; }
     return;
   }
@@ -8572,27 +8571,32 @@ function stopTuner(){
 }
 function toggleTuner(){ tunerOn ? stopTuner() : startTuner(); }
 // 音叉：基準の高さの A4 を鳴らす。鳴っている間にもう一度押すと止まる
-const FORK_SEC = 4;
+const FORK_SEC = 12;
 function toggleFork(){ forkOsc ? stopFork() : startFork(); }
 function startFork(){
   const ctx = gtContext(); if (!ctx){ alertShare('この端末では音を鳴らせません'); return; }
   stopFork();
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.02;
   o.type = 'sine'; o.frequency.value = tunerA4();
+  // スマホのスピーカーでも聞こえやすいよう、1オクターブ上を少しだけ混ぜる（音の高さは変わらない）
+  const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+  o2.type = 'sine'; o2.frequency.value = tunerA4() * 2; g2.gain.value = 0.18;
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.32, t + 0.015);              // 叩いた瞬間
-  g.gain.exponentialRampToValueAtTime(0.16, t + 0.6);                // すぐ少し落ちて
-  g.gain.exponentialRampToValueAtTime(0.0001, t + FORK_SEC);         // ゆっくり消える
-  o.connect(g); g.connect(ctx.destination);
+  g.gain.exponentialRampToValueAtTime(0.7, t + 0.015);               // 叩いた瞬間
+  g.gain.exponentialRampToValueAtTime(0.55, t + 0.5);                // すぐ少し落ちて
+  g.gain.exponentialRampToValueAtTime(0.3, t + FORK_SEC * 0.7);      // 長く伸びて
+  g.gain.exponentialRampToValueAtTime(0.0001, t + FORK_SEC);         // 最後に消える
+  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(ctx.destination);
   o.start(t); o.stop(t + FORK_SEC + 0.05);
-  forkOsc = {o, g};
+  o2.start(t); o2.stop(t + FORK_SEC + 0.05);
+  forkOsc = {o, g, o2};
   o.onended = ()=>{ if (forkOsc && forkOsc.o === o){ forkOsc = null; drawFork(); } };
   drawFork();
 }
 function stopFork(){
   if (!forkOsc) return;
-  const {o, g} = forkOsc; forkOsc = null;
-  try{ const ctx = o.context; g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02); o.stop(ctx.currentTime + 0.12); }catch(e){}
+  const {o, g, o2} = forkOsc; forkOsc = null;
+  try{ const ctx = o.context; g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02); o.stop(ctx.currentTime + 0.12); o2.stop(ctx.currentTime + 0.12); }catch(e){}
   drawFork();
 }
 function drawFork(){ const b = document.getElementById('tunFork'); if (b) b.classList.toggle('on', !!forkOsc); }
@@ -8630,7 +8634,7 @@ function setTunerA4(hz){
   devSet('tunerA4', n === 440 ? null : String(n));
   const b = document.getElementById('tunCalBtn'); if (b) b.innerHTML = `A=<b>${n}</b>Hz`;
   closeTunerCal();
-  if (forkOsc) forkOsc.o.frequency.setValueAtTime(n, forkOsc.o.context.currentTime);
+  if (forkOsc){ const ct = forkOsc.o.context.currentTime; forkOsc.o.frequency.setValueAtTime(n, ct); forkOsc.o2.frequency.setValueAtTime(n * 2, ct); }
   tunerHist = []; tunerNote = null;
 }
 // 一覧の外を触ったら閉じる。画面を動かしても閉じる
