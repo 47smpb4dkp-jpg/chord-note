@@ -1079,6 +1079,16 @@ function check(group, name, pass, detail){
     setRoot('C'); go('list');
     return o;
   });
+  // 音を鳴らしていないときは出口を閉じる（iPhone のロック画面に再生欄が残らないように）
+  const zi = await p.evaluate(async ()=>{
+    const o = {};
+    const c1 = gtContext(); o.release = gtRelease() === true && gtCtx === null && c1.state === 'closed';
+    const c2 = gtContext(); o.reopen = !!c2 && c2 !== c1 && c2.state !== 'closed';
+    metroOn = true; o.busy = gtRelease() === false && gtCtx === c2; metroOn = false;
+    gtUsed = performance.now() - GT_IDLE_MS - 1; clearTimeout(gtIdleTimer); gtIdleCheck(); o.idle = gtCtx === null;
+    return o;
+  });
+  check('Z','鳴らし終えて15秒たつと音の出口を閉じ、次に鳴らすときに作り直す。メトロノームなどが動いている間は閉じない', zi.release && zi.reopen && zi.busy && zi.idle, JSON.stringify(zi));
   check('Z','音の高さは開放弦6本と A4+10セントで 1 セント以内（倍音つき・2倍音が強い音でも）。無音は測らない', zu.acc && zu.quiet, JSON.stringify([zu.acc, zu.quiet]));
   check('Z','開放弦は E2 A2 D3 G3 B3 E4 と弦の番号', zu.names==='E26弦 A25弦 D34弦 G33弦 B32弦 E41弦', zu.names);
   check('Z','チューナーはコードの画面のルート音の上、横幅いっぱい', zu.place, zu.place);

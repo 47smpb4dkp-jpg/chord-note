@@ -2979,7 +2979,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261217-11';
+const APP_BUILD = 'V261217-12';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -7607,7 +7607,28 @@ function gtContext(){
     comp.connect(gtCtx.destination);
   }
   if (gtCtx.state !== 'running'){ try{ gtCtx.resume(); }catch(e){} }   // iPhone は 'interrupted' になることもある
+  gtUsed = performance.now();
+  if (!gtIdleTimer) gtIdleTimer = setTimeout(gtIdleCheck, 3000);
   return gtCtx;
+}
+/* 音を鳴らしていないときは出口を閉じる（2026-12-17 三好さん：ロック画面に「47smpb4dkp-jpg.github.io」の
+   再生欄が出たまま消えない）。出口を開けたまま 'playback' にしておくと、iPhone は「音楽を再生中のページ」と
+   みなしてロック画面に欄を残す。鳴らし終えて 15 秒たったら閉じ、'auto' に戻す。次に鳴らすときに作り直す */
+const GT_IDLE_MS = 15000;
+var gtUsed = 0, gtIdleTimer = null;
+function gtBusy(){ return gtLive.length > 0 || metroOn || progOn || tunerOn || !!forkOsc; }
+function gtIdleCheck(){
+  gtIdleTimer = null;
+  if (!gtCtx) return;
+  if (gtBusy() || performance.now() - gtUsed < GT_IDLE_MS){ gtIdleTimer = setTimeout(gtIdleCheck, 3000); return; }
+  gtRelease();
+}
+function gtRelease(){
+  if (!gtCtx || gtBusy()) return false;
+  const c = gtCtx; gtCtx = null; gtOut = null;
+  try{ c.close(); }catch(e){}
+  try{ if (navigator.audioSession && navigator.audioSession.type === 'playback') navigator.audioSession.type = 'auto'; }catch(e){}
+  return true;
 }
 /* 弦ごとの鳴り方（2026-12-04 三好さんの要望：同じ高さの音でも、弦が違えば少し違って聞こえるように）
    dark … はじいた瞬間の音のこもり具合（太い弦ほどこもる＝低音より）
@@ -8646,7 +8667,7 @@ document.addEventListener('pointerdown', e=>{
 }, true);
 document.addEventListener('scroll', ()=>closeTunerCal(), true);
 // 画面を閉じたり別のアプリに移ったら、マイクを止める
-document.addEventListener('visibilitychange', ()=>{ if (document.hidden) stopTuner(); });
+document.addEventListener('visibilitychange', ()=>{ if (document.hidden){ stopTuner(); gtRelease(); } });   // 閉じたら（鳴らしている途中でなければ）音の出口も閉じる
 
 /* ---- 動画で録る。撮ったらすぐドライブへ上げて、端末には残さない ---- */
 let vidRec = null, vidChunks = [], vidStream = null, vidTimer = null,
