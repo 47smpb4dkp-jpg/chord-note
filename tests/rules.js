@@ -1049,7 +1049,8 @@ function check(group, name, pass, detail){
       && Math.abs(card.getBoundingClientRect().width - root.getBoundingClientRect().width) < 2;
     // ボタンは押すと何が起きるかを書く：止まっているときは「ON」（点いていない）、音名のすぐ右
     const tb = document.getElementById('tunerBtn');
-    o.btnOff = tb.textContent === 'ON' && !tb.classList.contains('on') && tb.previousElementSibling && tb.previousElementSibling.id === 'tunName';
+    o.btnOff = tb.textContent === 'ON' && !tb.classList.contains('on') && tb.previousElementSibling && tb.previousElementSibling.id === 'tunName'
+      && document.getElementById('tunName').textContent === '';   // 止まっているときは音名の場所に何も出さない（「—」はマイナスに見える）
     // 音を流すと音名とずれが出る。組み直しても続く。ぴったりなら緑
     const ctx = gtContext(), osc = ctx.createOscillator();
     osc.frequency.value = 110 * Math.pow(2, -15/1200); osc.start(); tunerAttach(osc);
@@ -1068,7 +1069,7 @@ function check(group, name, pass, detail){
     osc.frequency.value = 440; await wait(900);
     o.cal440 = /^♭ -/.test(document.getElementById('tunCents').textContent);
     // 音叉：基準の高さの A を鳴らし、もう一度押すと止まる
-    toggleFork(); o.fork = !!forkOsc && forkOsc.o.frequency.value === 442 && forkOsc.o2.frequency.value === 884 && FORK_SEC >= 10 && document.getElementById('tunFork').classList.contains('on');
+    toggleFork(); o.fork = !!forkOsc && forkOsc.o.frequency.value === 442 && forkOsc.o2.frequency.value === 884 && FORK_SEC >= 20 && document.getElementById('tunFork').classList.contains('on');
     toggleFork(); o.forkOff = !forkOsc && !document.getElementById('tunFork').classList.contains('on');
     setTunerA4(440); o.calBack = tunerA4() === 440 && localStorage.getItem('tunerA4') === null;
     osc.stop(); await wait(1500);
@@ -1084,7 +1085,7 @@ function check(group, name, pass, detail){
   check('Z','ON/OFF ボタンは音名の右。止まっているときは「ON」、動いている間は緑に点いて「OFF」', zu.btnOff && zu.ok, JSON.stringify([zu.btnOff, zu.ok]));
   check('Z','低い音は「♭ −○ 低い」で針が左、ぴったりなら緑。ルート音を変えて組み直しても止まらない', zu.flat && zu.ok, JSON.stringify([zu.flat, zu.ok]));
   check('Z','音が止まれば針は戻り、ほかの画面に移るとマイクと音叉を止める', zu.silent && zu.stop, JSON.stringify([zu.silent, zu.stop]));
-  check('Z','基準の高さの一覧は 445〜435Hz（上が＋、下が−）で、今の値に色が付く', zu.calRows==='445Hz+5,444Hz+4,443Hz+3,442Hz+2,441Hz+1,440Hz±0,439Hz-1,438Hz-2,437Hz-3,436Hz-4,435Hz-5' && /440/.test(zu.calCur), zu.calRows+' / '+zu.calCur);   check('Z','基準を 442Hz にすると 442Hz が A ぴったり・440Hz は低いと出る。440 に戻すと端末の記憶も消える', zu.calClosed && zu.cal442 && zu.cal440 && zu.calBack, JSON.stringify([zu.calClosed, zu.cal442, zu.cal440, zu.calBack]));   check('Z','音叉は基準の高さの A を約12秒鳴らし（1オクターブ上を少し混ぜる）、もう一度押すと止まる', zu.fork && zu.forkOff, JSON.stringify([zu.fork, zu.forkOff]));
+  check('Z','基準の高さの一覧は 445〜435Hz（上が＋、下が−）で、今の値に色が付く', zu.calRows==='445Hz+5,444Hz+4,443Hz+3,442Hz+2,441Hz+1,440Hz±0,439Hz-1,438Hz-2,437Hz-3,436Hz-4,435Hz-5' && /440/.test(zu.calCur), zu.calRows+' / '+zu.calCur);   check('Z','基準を 442Hz にすると 442Hz が A ぴったり・440Hz は低いと出る。440 に戻すと端末の記憶も消える', zu.calClosed && zu.cal442 && zu.cal440 && zu.calBack, JSON.stringify([zu.calClosed, zu.cal442, zu.cal440, zu.calBack]));   check('Z','音叉は基準の高さの A を約22秒鳴らし（1オクターブ上を少し混ぜる）、もう一度押すと止まる', zu.fork && zu.forkOff, JSON.stringify([zu.fork, zu.forkOff]));
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);

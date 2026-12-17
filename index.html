@@ -2979,7 +2979,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261217-10';
+const APP_BUILD = 'V261217-11';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -8433,7 +8433,7 @@ function tunerCardHtml(){
   for (let c = -50; c <= 50; c += 5) ticks.push(`<i class="${c % 25 === 0 ? 'big' : ''}" style="left:${50 + c}%"></i>`);
   return `<div class="card tuner" id="tunerCard">
     <div class="tunrow">
-      <span class="tunnote" id="tunName">—</span>
+      <span class="tunnote" id="tunName"></span>
       <button class="tunsw${tunerOn ? ' on' : ''}" id="tunerBtn" onclick="toggleTuner()" aria-pressed="${tunerOn}" aria-label="チューナー">${tunerOn ? 'OFF' : 'ON'}</button>
       <span class="tuninfo"><span id="tunStr"></span><b id="tunCents">${tunerOn ? '弦を鳴らしてください' : ''}</b></span>
       <span class="sp"></span>
@@ -8492,7 +8492,7 @@ function drawTuner(v){
   if (!v){
     card.classList.remove('ok');
     needle.style.left = '50%';
-    if (!tunerOn){ name.textContent = '—'; str.textContent = ''; cen.textContent = ''; }
+    if (!tunerOn){ name.textContent = ''; str.textContent = ''; cen.textContent = ''; }
     else if (tunerNote == null){ cen.textContent = '弦を鳴らしてください'; }
     return;
   }
@@ -8571,7 +8571,7 @@ function stopTuner(){
 }
 function toggleTuner(){ tunerOn ? stopTuner() : startTuner(); }
 // 音叉：基準の高さの A4 を鳴らす。鳴っている間にもう一度押すと止まる
-const FORK_SEC = 12;
+const FORK_SEC = 22;
 function toggleFork(){ forkOsc ? stopFork() : startFork(); }
 function startFork(){
   const ctx = gtContext(); if (!ctx){ alertShare('この端末では音を鳴らせません'); return; }
