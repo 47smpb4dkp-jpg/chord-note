@@ -2979,7 +2979,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261217-12';
+const APP_BUILD = 'V261218-01';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -3964,6 +3964,21 @@ let editing = null;          // 編集中の曲ID
 let selectMode = false, selected = new Set();
 let folderFilter = null;      // null | 'fav' | 'often' | フォルダ名/アーティスト名
 let groupMode = 'folder';     // 後ろのタブを フォルダ で出すか アーティスト で出すか
+/* 作曲者・バンドの並び（2026-12-18 三好さん：日本語はあいうえお順、そのあとアルファベットは ABC 順）
+   かな → 漢字 → A〜Z → 数字・記号 → 「不明」の順。かなはひらがな・カタカナを区別せず五十音順。
+   漢字は読みが分からないので、かなのあとにまとめる（中は JIS の並び＝おおよそ音読み順）。大文字小文字・全角半角は区別しない */
+const ARTIST_COLL = new Intl.Collator('ja', {sensitivity:'base', numeric:true});
+function artistRank(name){
+  if (name === '不明') return 9;
+  const c = String(name).normalize('NFKC').trim().charAt(0);
+  if (/[぀-ヿｦ-ﾟ]/.test(c)) return 0;
+  if (/[㐀-鿿豈-﫿々〆]/.test(c)) return 1;
+  if (/[A-Za-z]/.test(c)) return 2;
+  return 3;
+}
+function compareArtist(a, b){
+  return (artistRank(a) - artistRank(b)) || ARTIST_COLL.compare(String(a).normalize('NFKC'), String(b).normalize('NFKC'));
+}
 let batch = [];        // 一括読み込みの候補
 let batchEdit = null;  // 一括の中で編集している番号
 
@@ -4869,6 +4884,7 @@ function renderInner(){
          <button class="act" onclick="go('new')">＋ 新規</button>`;
     const keyOf = x => groupMode==='artist' ? (x.artist||'不明') : (x.folder||'未分類');
     const groupNames = [...new Set(reps.map(keyOf))];
+    if (groupMode === 'artist') groupNames.sort(compareArtist);
     const favs = reps.filter(x=>x.fav);
     // 同じ曲の別バージョンぶんも合わせて数える
     const often = reps.filter(x=>playsOf(x)>0).sort((a,b)=>playsOf(b)-playsOf(a)).slice(0,12);

@@ -1079,6 +1079,21 @@ function check(group, name, pass, detail){
     setRoot('C'); go('list');
     return o;
   });
+  // 作曲者・バンドの並び：かな（五十音）→ 漢字 → A〜Z → 数字・記号 →「不明」
+  const za = await p.evaluate(()=>{
+    const names = ['Bump of Chicken','不明','米津玄師','スピッツ','10-FEET','aiko','いきものがかり','あいみょん','ＡＫＢ４８','サザンオールスターズ','中島みゆき'];
+    const sorted = names.slice().sort(compareArtist).join(',');
+    // 画面のタブと見出しもこの順
+    const keep = {songs: songs, groupMode, folderFilter};
+    songs = ['Bump of Chicken','スピッツ','aiko','あいみょん'].map((a, i)=>({id:'za'+i, title:'曲'+i, artist:a, body:''}));
+    groupMode = 'artist'; folderFilter = null; go('list');
+    const heads = [...document.querySelectorAll('.secthead')].map(h=>h.firstChild.textContent.trim()).filter(t=>t && t!=='共有中のリンク').join(',');
+    songs = keep.songs; groupMode = keep.groupMode; folderFilter = keep.folderFilter; go('list');
+    return {sorted, heads};
+  });
+  check('Z','作曲者・バンドの並びは かな（あいうえお順）→ 漢字 → ABC 順 → 数字 →「不明」。見出しもこの順',
+    za.sorted === 'あいみょん,いきものがかり,サザンオールスターズ,スピッツ,中島みゆき,米津玄師,aiko,ＡＫＢ４８,Bump of Chicken,10-FEET,不明' && za.heads === 'あいみょん,スピッツ,aiko,Bump of Chicken',
+    JSON.stringify(za));
   // 音を鳴らしていないときは出口を閉じる（iPhone のロック画面に再生欄が残らないように）
   const zi = await p.evaluate(async ()=>{
     const o = {};
