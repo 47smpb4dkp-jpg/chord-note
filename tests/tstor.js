@@ -17,10 +17,10 @@ const {chromium}=require('playwright');
   await p.waitForTimeout(1500);
   console.log('storageBox count', await p.locator('#storageBox').count());
   console.log('----\n'+(await p.locator('#view').innerText().catch(()=>'(none)')).slice(0,1200));
-  // 整理ダイアログ
-  await p.evaluate(()=>{ driveState='on'; openTidy(); });
+  // ドライブがつながっているときだけ「ドライブへ全部書き出し直す」が出る（整理し直すは 2026-12-19 に外した）
+  await p.evaluate(()=>{ driveState='on'; settingsOpen=true; render(); });
   await p.waitForTimeout(300);
-  console.log('==== tidy ====\n'+(await p.locator('#popGrid').innerText()).slice(0,900));
+  console.log('==== drive ====', (await p.locator('#view').innerText()).includes('ドライブへ全部書き出し直す') ? '出ている' : 'なし');
   console.log('errs', errs.slice(0,6));
   await b.close();
 })();

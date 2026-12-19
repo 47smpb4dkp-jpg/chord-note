@@ -16,10 +16,8 @@ const {chromium}=require('playwright');
   await p.locator('#hdrInner button', {hasText:'設定'}).click(); await p.waitForTimeout(1300);
   console.log('--- 設定画面 ---\n' + (await p.locator('#view').innerText()).slice(0,1100));
   await p.screenshot({path:'set1.png', fullPage:true});
-  // 整理ダイアログが開くか
-  await p.locator('.mnb', {hasText:'整理し直す'}).click(); await p.waitForTimeout(400);
-  console.log('整理:', await p.locator('#popName').innerText());
-  await p.evaluate(()=>closePop()); await p.waitForTimeout(200);
+  // 「整理し直す」は 2026-12-19 に外した。項目が残っていないか
+  console.log('整理し直す:', (await p.locator('#view').innerText()).includes('整理し直す') ? '残っている' : 'なし');
   // スイッチ
   await p.locator('#view .swbtn').click(); await p.waitForTimeout(500);
   console.log('スイッチ:', (await p.locator('#view .swbtn').innerText()).trim(),

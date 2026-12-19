@@ -423,7 +423,6 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
   border-radius:9px;padding:9px 11px;margin-bottom:14px;position:sticky;
   top:env(safe-area-inset-top,0px);z-index:5}
 
-.tidylist{max-height:46vh;overflow-y:auto;margin-bottom:4px}
 .buildline{margin-top:26px;text-align:center;font-size:.68rem;color:var(--fg-dim);
   font-family:var(--font-mono);letter-spacing:.04em;opacity:.75}
 .buildline + .resetline{margin-top:8px}
@@ -1159,6 +1158,8 @@ function parseSheet(text, opts){
         else if (k === 'artist') out.artist = v;
         else if (k === 'key') out.key = normTok(v);
         else if (k === 'capo') out.capo = parseInt(v, 10) || 0;
+        else if (k === 'sheetcapo') out.sheetCapo = parseInt(v, 10) || 0;
+        else if (k === 'sheetkey') out.sheetKey = v;
         else if (k === 'bpm') out.bpm = parseInt(v, 10) || null;
         else if (k === 'folder') out.folder = v;
         else if (k === 'version') out.vname = v;
@@ -1211,12 +1212,19 @@ function parseSheet(text, opts){
     }
     // キー・カポの指定行も本文に残さない
     const km = line.match(/Key\s*(?:on|=|:|：)?\s*([A-G][#b♭♯]?)/i);
-    const cp = line.normalize('NFKC').match(/(\d+)\s*Capo/i)
-            || line.normalize('NFKC').match(/Capo\s*[:：=]?\s*(\d+)/i);
+    const cp = line.normalize('NFKC').match(/(\d+)\s*(?:Capo|カポ)/i)
+            || line.normalize('NFKC').match(/(?:Capo|カポ)\s*[:：=]?\s*(\d+)/i);
     if (km && line.trim().length < 40){
       if (!out.key) out.key = normTok(km[1]);
       if (cp && out.capo == null) out.capo = +cp[1];
       continue;
+    }
+    // 「3カポ」「Capo 3」「カポ：3」だけの行は、カポとして読んで本文から外す。
+    // 「3capo F 原曲key」のようなメモ行は、カポだけ読んで本文には残す（2026-12-19）
+    if (cp && out.capo == null){
+      const t = line.normalize('NFKC').trim();
+      if (/^(?:\d+\s*(?:capo|カポ)|(?:capo|カポ)\s*[:：=]?\s*\d+)$/i.test(t)){ out.capo = +cp[1]; continue; }
+      if (t.length < 30 && /^(?:\d+\s*(?:capo|カポ)|(?:capo|カポ)\s*[:：=]?\s*\d+)/i.test(t)) out.capo = +cp[1];
     }
 
     body.push(line);
@@ -1252,34 +1260,40 @@ function usesFlat(t){ return /^[A-G][b\u266d\uff42]/.test(String(t||'').trim());
 // カポは弦の音を上げる道具。カポN で「押さえる形」は、鳴らしたいキーより N 低い形になる。
 //   鳴る音 Em ＋ カポ2  →  押さえ方 Dm
 //   鳴る音 C  ＋ カポ3  →  押さえ方 A
-// 譜面に書いてあるコードが何を指しているか。
-//   'play'  … カポを付けて実際に押さえる形（三好さんの譜面はこちら。既定）
-//   'sound' … カポを無視した、鳴る音そのもの
+/* ==== キーとカポの決まり（2026-12-19 作り直し。三好さん：ハルジオン） ====
+   譜面の文字は、キーやカポの操作では二度と書き換えない。持っているのは次の4つだけ。
+     原曲キー（s.key）      … 曲がカポなしで鳴る音のキー。基準。ここを選び直す
+     譜面のカポ（sheetCapo）… この譜面が「カポいくつで押さえる形」で書いてあるか。
+                              原曲キーと譜面のキーの差で自動で決まる（E♭ の曲が D の形で書いてあればカポ1）
+     弾くときのカポ（s.capo）… 実際に付けるカポ。変えても見せ方がずれるだけ
+     移調（s.transpose）    … 曲の画面で鳴る音ごと上げ下げする
+   「譜面の音」（capoBase）は編集画面の見せ方の切り替えだけ：
+     'play'  … 弾くときのカポで押さえる形で見せる（既定）
+     'sound' … 鳴る音（原曲キー）で見せる
+   以前は capoBase が「譜面の文字が鳴る音で書いてあるか」も兼ねていて、切り替えやカポの選び直しで
+   文字を書き換えていた。そのため選ぶたびに譜面のキーが動き、原曲キーと合わなくなっていた */
 function capoBaseOf(s){ return s.capoBase === 'sound' ? 'sound' : 'play'; }
-
-// いま譜面に書いてあるコードが「何カポ用の押さえ方」なのか。
-// 鳴る音で書いてある譜面は 0カポ用とみなす
-// 決める順番は ①原曲キー（鳴る音。動かない）→ ②カポ（押さえる形が決まる）→ ③譜面の音（どちらで見せるか）。
-// 編集画面では、鳴る音で書く譜面はカポがいくつでも「鳴る音のまま」見せる（2026-12-04 三好さんの指示）。
-// 曲の画面は viewShiftOf でいつもカポに合わせる（2026-12-14 三好さんの指示）
-function textCapoOf(s){
-  if (capoBaseOf(s) === 'sound') return parseInt(s.capo, 10) || 0;
-  return s.textCapo != null ? s.textCapo : (s.capo || 0);
+// 譜面のカポ。作り直す前のデータは textCapo（鳴る音で書いた譜面は 0）から引き継ぐ
+function sheetCapoOf(s){
+  if (!s) return 0;
+  if (s.sheetCapo != null) return parseInt(s.sheetCapo, 10) || 0;
+  if (s.capoBase === 'sound') return 0;
+  return s.textCapo != null ? (parseInt(s.textCapo, 10) || 0) : (parseInt(s.capo, 10) || 0);
 }
-// 画面に出すコードを何半音ずらすか。
-// カポを上げたぶんだけ押さえる形は下がる（鳴る音は変わらない）
+function setSheetCapo(s, n){
+  n = ((parseInt(n, 10) || 0) % 12 + 12) % 12;
+  s.sheetCapo = n; s.textCapo = n;
+}
+// 互換のための名前（古い呼び出し用）
+function textCapoOf(s){ return sheetCapoOf(s); }
+// 編集画面で譜面をずらす量。鳴る音で見せるときは譜面のカポぶん上げる。押さえる形なら弾くときのカポとの差
 function shiftOf(s){
-  return (s.transpose || 0) + (textCapoOf(s) - (s.capo || 0));
+  return (s.transpose || 0) + sheetCapoOf(s) - (capoBaseOf(s) === 'sound' ? 0 : (s.capo || 0));
 }
-// 曲の画面で譜面をずらす量。「譜面の音」は編集画面で見比べるためだけの切り替えなので、
-// 曲の画面ではそれに関係なく、いつも今のカポで押さえる形を出す（2026-12-14 三好さんの指示）。
-//   鳴る音で書いてある譜面 ＝ カポなし（0カポ）で押さえる形 とみなして、今のカポのぶん下げる
-// 以前は「鳴る音」の曲だけ、カポを変えても原曲キーのまま動かなかった
+// 曲の画面で譜面をずらす量。いつも弾くときのカポで押さえる形（2026-12-14 三好さんの指示）
 function viewShiftOf(s){
-  const written = capoBaseOf(s) === 'sound' ? 0 : textCapoOf(s);
-  return (s.transpose || 0) + (written - (s.capo || 0));
+  return (s.transpose || 0) + sheetCapoOf(s) - (s.capo || 0);
 }
-
 // キー名（Em / B♭ など）を n 半音ずらす。マイナーの m は残す
 function shiftKey(k, n){
   const t = String(k || '').trim();
@@ -1589,57 +1603,89 @@ function redrawKeyCard(){ refreshKeyRow(); }
 function genreLabel(s){ return (String(s.folder||'').trim() || '未分類'); }
 function capoBtnLabel(s){
   const n = parseInt(s.capo,10) || 0;
-  const play = shiftKey(shiftKey(s.key, s.transpose||0), -n);
-  return (n===0 ? 'カポなし' : 'カポ ' + n) + `<i>${esc(play||'—')} で押さえる</i>`;
+  // 原曲キーが未設定なら、譜面のキーから「譜面のカポ − 弾くカポ」ぶんずらして出す
+  const play = String(s.key||'').trim()
+    ? shiftKey(shiftKey(s.key, s.transpose||0), -n)
+    : (sheetKeyOf(s) ? shiftKey(sheetKeyOf(s), (s.transpose||0) + sheetCapoOf(s) - n) : '');
+  return (n===0 ? 'カポなし' : 'カポ ' + n) + `<i>${esc(play||'—')} の形で押さえる</i>`;
 }
 function baseBtnLabel(s){
   return capoBaseOf(s) === 'play'
-    ? 'カポを付けて押さえる形<i>押すと切り替え</i>'
-    : 'カポなしの鳴る音<i>押すと切り替え</i>';
+    ? '押さえる形<i>押すと切り替え（元データは変わらない）</i>'
+    : '鳴る音（原曲キー）<i>押すと切り替え（元データは変わらない）</i>';
 }
-// ワンタップで「押さえる形 ⇄ 鳴る音」を行き来する。譜面の文字は動かさない
+// 編集画面の見せ方を「押さえる形 ⇄ 鳴る音」で切り替える。譜面の文字は動かさない
 function toggleCapoBase(){
   const s = curEdit(); if (!s) return;
   setCapoBase(capoBaseOf(s) === 'play' ? 'sound' : 'play');
 }
 function keyBtnLabel(s){
   const k = String(s.key||'').trim();
-  return (k || '指定なし') + '<i>鳴る音のキー</i>';
+  // 取り込んだ曲は原曲キーを推測で入れないので、未設定のまま来る（2026-12-19）
+  return k ? k + '<i>カポなしで鳴る音（基準）</i>' : '未設定<i>押して原曲キーを選ぶ</i>';
 }
-// 譜面に書かれているべきキー。「押さえる形」で書く譜面なら カポのぶん下げた形、
-// 「鳴る音」で書く譜面なら鳴る音そのもの（2026-12-04 修理：以前は鳴る音の譜面でも
-// カポのぶん下げた形と比べてしまい、合っているのに「食い違っています」と出ていた）
+// 譜面のキー（書いてある形）。手で選んだものがあればそれ、無ければコードから読む
+function sheetKeyOf(s){
+  const k = String((s && s.sheetKey) || '').trim();
+  return k || writtenKeyOf(s);
+}
+function sheetKeyBtnLabel(s){
+  const k = sheetKeyOf(s);
+  return (k || '—') + `<i>${String(s.sheetKey||'').trim() ? '手で選んだ' : 'コードから読んだ'}</i>`;
+}
+function sheetCapoBtnLabel(s){
+  const n = sheetCapoOf(s);
+  return (n ? 'カポ ' + n : 'カポなし') + '<i>この形で書いてある</i>';
+}
+// 譜面に書かれているべきキー（原曲キーから譜面のカポぶん下げた形）
 function sheetTargetKeyOf(s){
-  const sound = shiftKey(s.key, s.transpose || 0);
-  // 押さえる形の譜面は「書いたときのカポ」（textCapo）で書いてある。曲の画面でカポを動かしても
-  // 文字は書き換えずに見せ方だけずらすので、ここは今のカポではなく書いたときのカポで比べる
-  return capoBaseOf(s) === 'play' ? shiftKey(sound, -textCapoOf(s)) : sound;
+  return shiftKey(shiftKey(s.key, s.transpose || 0), -sheetCapoOf(s));
+}
+// 原曲キーと譜面のキーから決まる譜面のカポ。決められなければ null
+function sheetCapoFromKeys(s){
+  const k = String(s.key || '').trim(), w = sheetKeyOf(s);
+  return k && w ? capoFromKeys(k, w) : null;
 }
 function keyNoteHtml(s){
-  const sound   = shiftKey(s.key, s.transpose || 0);
-  const play    = shiftKey(sound, -(s.capo || 0));
-  const target  = sheetTargetKeyOf(s);
-  const written = writtenKeyOf(s);
-  const off = !!(s.key && written && !sameKeyName(written, target));
+  const sound = shiftKey(s.key, s.transpose || 0);
+  const sc = sheetCapoOf(s), pc_ = s.capo || 0;
+  const play = shiftKey(sound, -pc_), w = sheetKeyOf(s), fit = sheetCapoFromKeys(s);
+  const off = fit != null && fit !== sc;
+  if (!String(s.key||'').trim())
+    return `<p class="sub" style="margin:7px 0 0">原曲キーが<b>未設定</b>です。譜面は <b>${esc(w||'—')}</b> の形${sc ? '（カポ' + sc + '用）' : ''}で書いてあります。
+      原曲キーを選ぶと、譜面のカポが決まります。それまでは書いてあるコードのまま見せます。</p>`;
   return `<p class="sub" style="margin:7px 0 0">
-      <b>${esc(sound||'—')}</b> で鳴る曲。カポ ${s.capo||0} なら押さえるのは <b>${esc(play||'—')}</b>。
-      譜面は <b>${esc(written||'—')}</b> で書いてあります。${off
-        ? ` <b style="color:#c0392b">食い違っています。</b>
-            <button class="mini" onclick="openEditKeyPick()">合わせる</button>`
+      <b>${esc(sound||'—')}</b> で鳴る曲。譜面は <b>${esc(w||'—')}</b> の形（${sc ? 'カポ' + sc : 'カポなし'}用）で書いてあります。
+      弾くときは ${pc_ ? 'カポ' + pc_ : 'カポなし'} で <b>${esc(play||'—')}</b> の形。${off
+        ? `<br><b style="color:#c0392b">譜面のカポが ${sc} のままです。</b>原曲キー ${esc(s.key)} と譜面 ${esc(w)} からはカポ ${fit} のはずです。
+            <button class="mini" onclick="fixSheetCapo()">カポ ${fit} にする</button>`
         : ''}</p>`;
 }
-// 情報欄（ジャンル／BPM／キー／カポ／♯♭）。曲の編集と新規登録で共通
+// 古いデータで、原曲キー・譜面のキー・譜面のカポが食い違っているときだけ使う。譜面の文字は動かさない
+function fixSheetCapo(){
+  const s = curEdit(); if (!s) return;
+  const fit = sheetCapoFromKeys(s); if (fit == null) return;
+  setSheetCapo(s, fit);
+  redrawKeyCard();
+}
+// 情報欄（原曲キー／譜面のキー／譜面のカポ／弾くときのカポ／見せ方／ジャンル）。曲の編集と新規登録で共通
 function editInfoRow(s){
   return `<div class="erow">
       <div class="field"><label>原曲キー<button class="qb" style="margin-left:6px;vertical-align:-3px"
           onclick="openHelp('keycapo')" aria-label="キーとカポの説明">?</button></label>
         <button class="pkbig" id="keyBtn" onclick="openEditKeyPick()">${keyBtnLabel(s)}</button></div>
+      <div class="field"><label>譜面のキー</label>
+        <button class="pkbig" id="sheetKeyBtn" onclick="openSheetKeyPick()">${sheetKeyBtnLabel(s)}</button></div>
+      <div class="field"><label>譜面のカポ</label>
+        <button class="pkbig" id="sheetCapoBtn" onclick="openSheetCapoPick()">${sheetCapoBtnLabel(s)}</button></div>
+    </div>
+    <div class="erow" style="margin-top:10px">
+      <div class="field"><label>弾くときのカポ</label>
+        <button class="pkbig" id="capoBtn" onclick="openEditCapoPick()">${capoBtnLabel(s)}</button></div>
+      <div class="field"><label>見せ方</label>
+        <button class="pkbig" id="baseBtn" onclick="toggleCapoBase()">${baseBtnLabel(s)}</button></div>
       <div class="field"><label>ジャンル</label>
         <button class="pkbig" id="genreBtn" onclick="openGenrePick()">${esc(genreLabel(s))}</button></div>
-      <div class="field"><label>カポ</label>
-        <button class="pkbig" id="capoBtn" onclick="openEditCapoPick()">${capoBtnLabel(s)}</button></div>
-      <div class="field"><label>譜面の音</label>
-        <button class="pkbig" id="baseBtn" onclick="toggleCapoBase()">${baseBtnLabel(s)}</button></div>
     </div>
     <div id="keyNote">${keyNoteHtml(s)}</div>`;
 }
@@ -1670,15 +1716,16 @@ function drawPrevAlign(){
 function refreshKeyRow(){
   const s = curEdit(); if (!s) return;
   const set = (id, html)=>{ const el = document.getElementById(id); if (el) el.innerHTML = html; };
-  set('genreBtn', esc(genreLabel(s)));
-  set('keyBtn',   keyBtnLabel(s));
-  set('capoBtn',  capoBtnLabel(s));
-  set('baseBtn',  baseBtnLabel(s));
-  set('keyNote',  keyNoteHtml(s));
+  set('genreBtn',     esc(genreLabel(s)));
+  set('keyBtn',       keyBtnLabel(s));
+  set('sheetKeyBtn',  sheetKeyBtnLabel(s));
+  set('sheetCapoBtn', sheetCapoBtnLabel(s));
+  set('capoBtn',      capoBtnLabel(s));
+  set('baseBtn',      baseBtnLabel(s));
+  set('keyNote',      keyNoteHtml(s));
   drawPalette();
   if (editing) livePreview(); else previewDraft();
 }
-
 // コードを入れる欄（コード譜のすぐ上に出す）
 function chordBarHtml(){
   return `<div class="card" style="margin-bottom:10px;padding:11px 14px">
@@ -1792,18 +1839,16 @@ const HELP = {
     <p>この2つは<b>その曲に保存</b >され、同時に<b>この端末の既定</b>としても覚えます。
       まだ個別に決めていない曲は、その既定の大きさ・ぞろえで開きます。</p>`],
   keycapo: ['キーとカポ', `
-    <p><b>①原曲キー → ②カポ → ③譜面の音 の順に決まります。</b></p>
-    <p>1. <b>原曲キー</b>…この曲がカポなしで何の音で鳴るかです。いちばん上の決まりで、
-      カポや譜面の音を変えても動きません。選び直しても、譜面の文字もカポも動きません。</p>
-    <p>2. <b>カポ</b>…原曲キーからカポのぶん下げたものが、押さえる形になります（A♭ の曲をカポ1なら G）。
-      「押さえる形」で見ているときは、選ぶと<b>譜面のコードをその押さえ方に書き換えます</b>。</p>
-    <p>3. <b>譜面の音</b>…譜面を<b>どちらで見せるか</b>の切り替えです。押すたびに、
-      「カポを付けて押さえる形」（G C D G）と「カポなしの鳴る音」（A♭ D♭ E♭ A♭）の間で譜面のコードを書き換えます。
-      鳴る音は変わりません。「鳴る音」で見ているときは、カポを変えても譜面は原曲キーのままです。</p>
-    <p><b>カポを原曲キーに合わせる</b>…原曲キーを選ぶ画面の下にあるボタンです。
-      原曲キーを知らずにカポ付きで譜面を書いたあと、原曲キーが分かったときに使います。
-      原曲キーと譜面のキーの差から<b>カポを決めます</b>（原曲 A♭ で譜面が G ならカポ1）。譜面のコードは移調しません。</p>`],
-  keycapo_old: ['キーとカポ', `
+    <p><b>保存してある元データ（コード譜の文字）は、キーやカポをどう選んでも書き換わりません。</b>選ぶと変わるのは画面の見せ方だけです。</p>
+    <p><b>原曲キー</b>…この曲がカポなしで鳴る音のキーです。<b>基準</b>になるので、直すときはここを選び直します。</p>
+    <p><b>譜面のキー</b>…譜面のコードが何のキーの形で書いてあるかです。コードから自動で読みます。
+      読み違えたとき（F を Dm と読むなど）だけ選び直してください。</p>
+    <p><b>譜面のカポ</b>…この譜面がカポいくつ用に書いてあるかです。<b>原曲キーと譜面のキーの差で自動で決まります</b>
+      （原曲 E♭ で譜面が D の形ならカポ1）。譜面に「3カポ」と書いてあるときは、ここから選ぶと原曲キーが決まります。</p>
+    <p><b>弾くときのカポ</b>…実際に付けるカポです。選ぶと、その位置で押さえる形で見せます。
+      枠の色が付いているのは、この曲のコードを開放弦で押さえやすい位置です。</p>
+    <p><b>見せ方</b>…編集画面の確認の窓を「押さえる形」と「鳴る音（原曲キー）」で切り替えます。
+      曲の画面は、いつも弾くときのカポで押さえる形で出ます。</p>`],  keycapo_old: ['キーとカポ', `
     <p>この2つは<b>「この譜面が何か」を書き留めておく欄</b>です。
       選び直しても<b>譜面の文字は動きません</b>。</p>
     <p><b>原曲キー</b>…カポを付けずに鳴っている音のキーです。カポをどう動かしても変わりません。</p>
@@ -1901,12 +1946,7 @@ const HELP = {
       ドライブに置いておきます。曲名やジャンルを変えると、ドライブ側も名前を変えて移します。</p>
     <p><b>オフラインバックアップ</b>…圏外でも譜面を開けるように、この端末にもコピーを置いています。
       削除してもクラウドの譜面は消えず、次にネットにつないだときに降りてきます。
-      容量が足りないときや、表示がおかしいときに試してください。</p>`],
-  tidy: ['読み込み済みの曲を整理し直す', `
-    <p>曲名・アーティスト・キー・カポ・テンポの<b>欄だけ</b>を、譜面の中身から付け直します。
-      <b>譜面の文字そのものは触りません</b>。元に戻せないので、心配なら先に書き出してください。</p>
-    <p>「Google ドライブにも全部書き出す」を付けると、全曲を書き出し直し、
-      消した曲のファイルをゴミ箱へ、どの曲にもひも付かないファイルを「_ふるい」へまとめます。</p>`]
+      容量が足りないときや、表示がおかしいときに試してください。</p>`]
 };
 function openHelp(k){
   const h = HELP[k]; if (!h) return;
@@ -1951,41 +1991,30 @@ function setEditGenre(v){
 }
 function openEditKeyPick(){
   const s = curEdit(); if (!s) return;
-  const flat = s.acc === 'flat';
-  const chip = k => `<button class="pk${sameKeyName(k, s.key)?' on':''}"
-    onclick="setEditKey('${k}')">${k}</button>`;
-  const written = writtenKeyOf(s);
-  const target  = sheetTargetKeyOf(s);
-  const needs   = !!(s.key && written && !sameKeyName(written, target));
-  const fit     = capoToMatch(s);
+  // ♯／♭ を決めていない曲は、いまの原曲キーの書き方に合わせる（E♭ の曲で D♯ と並べない）
+  const flat = s.acc === 'flat' || (!s.acc && /[b♭]/.test(String(s.key||'').slice(1)));
+  const w = sheetKeyOf(s);
+  const chip = k => {
+    const n = w ? capoFromKeys(k, w) : null;
+    return `<button class="pk${sameKeyName(k, s.key)?' on':''}"
+      onclick="setEditKey('${k}')">${k}${n != null ? `<i>${n ? 'カポ' + n : 'なし'}</i>` : ''}</button>`;
+  };
   popPick('原曲キーを選ぶ',
-    'カポを付けずに鳴っている音のキーです。選んでも、譜面の文字とカポは動きません。',
+    'カポを付けずに鳴っている音のキーです。選ぶと、譜面のカポが自動で決まります。保存してある元データは書き換わりません。',
     `<div class="picker" style="gap:6px;margin-bottom:4px">
       <button class="pk sub${flat?'':' on'}"  onclick="setKeySpell('sharp')">♯ で表示</button>
       <button class="pk sub${flat?' on':''}" onclick="setKeySpell('flat')">♭ で表示</button>
     </div>
-    <p class="hint" style="margin:0 0 10px">譜面のコードの書き方も、ここで一緒に切り替わります（A♯ ⇄ B♭）。</p>
+    <p class="hint" style="margin:0 0 10px">譜面のコードの書き方も、ここで一緒に切り替わります（A♯ ⇄ B♭）。音の高さは変わりません。</p>
     <div class="picker kp">
       <span class="kprow"><i>メジャー</i>${keyList(flat, false).map(chip).join('')}</span>
       <span class="kprow"><i>マイナー</i>${keyList(flat, true).map(chip).join('')}</span>
       <span class="kprow"><button class="pk sub${String(s.key||'').trim()?'':' on'}" onclick="setEditKey('')">指定なし</button></span>
     </div>
-    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
-      <p class="sub" style="margin:0 0 8px">譜面は <b>${esc(written || '—')}</b> で書いてあります。
-        ${s.key ? (capoBaseOf(s) === 'play'
-          ? `原曲キー <b>${esc(s.key)}</b>・カポ ${s.capo||0} を付けて押さえる形なら、譜面は <b>${esc(target||'—')}</b> のはずです。`
-          : `譜面は鳴る音で見せる設定なので、カポに関係なく <b>${esc(target||'—')}</b> のはずです。`) : ''}
-        ${needs ? '<br><b>食い違っています。</b>カポを原曲キーに合わせるなら、下を押してください。'
-                : (s.key ? '<br>合っています。' : '')}</p>
-      <button class="${needs?'act':'ghost'}" onclick="applyKeyToSheet()"
-        ${s.key && written && fit != null ? '' : 'disabled'}>カポを原曲キーに合わせる</button>
-      <p class="hint" style="margin:7px 0 0">${fit == null
-        ? '原曲キーと譜面の長調・短調が食い違っているので、カポを決められません。'
-        : `原曲キー <b>${esc(s.key)}</b> と譜面 <b>${esc(written)}</b> の差から、カポを <b>${fit ? fit : 'なし'}</b> にします。`
-          + (capoBaseOf(s) === 'play' ? '譜面のコードは動きません。' : '譜面は鳴る音（原曲キー）のまま見せます。')}</p>
-    </div>`);
-}
-// 一覧の ♯／♭ の出し方を決める。譜面の書き方の設定と同じものを使う
+    <p class="hint" style="margin:10px 0 0">${w
+      ? `譜面は <b>${esc(w)}</b> の形で書いてあります。キーの下の小さい字が、そのとき決まる譜面のカポです（長調・短調は同じ音の並びどうし〈F と Dm など〉で比べます）。`
+      : '譜面のキーが読み取れないので、譜面のカポは自動では決まりません。「譜面のカポ」から選んでください。'}</p>`);
+}// 一覧の ♯／♭ の出し方を決める。譜面の書き方の設定と同じものを使う
 function setKeySpell(v){
   const s = curEdit(); if (!s) return;
   if (v === 'flat') s.acc = 'flat'; else s.acc = 'sharp';
@@ -2001,64 +2030,88 @@ function setKeySpell(v){
   openEditKeyPick();
   redrawKeyCard();
 }
-// 「合わせる」：原曲キーを知らずにカポ付きで書いた譜面に、あとから分かった原曲キーを合わせる。
-// 決める順番は ①原曲キー → ②カポ。原曲キーと譜面の差からカポを決める。譜面のコードは移調しない
-// （2026-12-04 三好さんの指示で変えた。以前は譜面のコードを移調していた）
-//   原曲キー A♭・譜面 G → カポ1
-// 「鳴る音」で見せているときは、決めたカポで譜面を鳴る音（原曲キー）に書き直して見せる
-function capoToMatch(s){
-  const sound = shiftKey(s.key, s.transpose || 0);
-  const written = writtenKeyOf(s);
-  if (!sound || !written) return null;
-  return capoFromKeys(sound, written);          // written を n 上げると原曲キー
-}
-function applyKeyToSheet(){
+// 譜面のキー（書いてある形）を選び直す。コードからの読み違い（F を Dm と読むなど）を直すため。文字は動かさない
+function openSheetKeyPick(){
   const s = curEdit(); if (!s) return;
-  const ta = curEditText(); if (!ta) return;
-  const written = writtenKeyOf(s);
-  const sound = shiftKey(s.key, s.transpose || 0);
-  if (!written || !sound){ alertShare('譜面のキーが読み取れませんでした'); return; }
-  const n = capoToMatch(s);
-  if (n == null){ alertShare('長調と短調が食い違っています'); return; }
-  if (sameKeyName(written, sheetTargetKeyOf(s))){ closePop(); alertShare('すでに合っています'); return; }
-  s.capo = n;
-  s.textCapo = n;
-  if (capoBaseOf(s) === 'sound' && n){
-    const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(sound);
-    ta.value = retuneText(ta.value, n, pref);
-    if (s === draft) draft.text = ta.value;
-  }
+  const flat = s.acc === 'flat', manual = String(s.sheetKey||'').trim(), auto = writtenKeyOf(s);
+  const chip = k => `<button class="pk${manual && sameKeyName(k, manual)?' on':''}" onclick="setSheetKey('${k}')">${k}</button>`;
+  popPick('譜面のキーを選ぶ',
+    '譜面のコードが何のキーの形で書いてあるかです。ふだんはコードから自動で読みます。読み違えたときだけ選んでください。',
+    `<div class="picker kp">
+      <span class="kprow"><button class="pk sub${manual?'':' on'}" onclick="setSheetKey('')">コードから読む${auto ? `<i>${esc(auto)}</i>` : ''}</button></span>
+      <span class="kprow"><i>メジャー</i>${keyList(flat, false).map(chip).join('')}</span>
+      <span class="kprow"><i>マイナー</i>${keyList(flat, true).map(chip).join('')}</span>
+    </div>
+    <p class="hint" style="margin:10px 0 0">選び直すと、原曲キーとの差で譜面のカポが決まり直します。保存してある元データは書き換わりません。</p>`);
+}
+function setSheetKey(k){
+  const s = curEdit(); if (!s) return;
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
+  if (String(k||'').trim()) s.sheetKey = String(k).trim(); else delete s.sheetKey;
+  const fit = sheetCapoFromKeys(s);
+  if (fit != null) setSheetCapo(s, fit);
   closePop();
   redrawKeyCard();
-  alertShare(n ? '譜面は ' + written + ' の形なので、カポを ' + n + ' にしました'
-               : '譜面は原曲キーのままなので、カポなしにしました');
 }
+// 譜面のカポを直接選ぶ（譜面に「3カポ」と書いてあるときなど）。原曲キーがそれに合わせて決まる。文字は動かさない
+function openSheetCapoPick(){
+  const s = curEdit(); if (!s) return;
+  const w = sheetKeyOf(s), cur = sheetCapoOf(s);
+  const chip = n => {
+    const k = w ? keyFromSheet(s, n) : '';
+    return `<button class="pk${n===cur?' on':''}" onclick="setSheetCapoPick(${n})">${n===0?'なし':n}${k ? `<i>${esc(k)}</i>` : ''}</button>`;
+  };
+  popPick('譜面のカポを選ぶ',
+    'この譜面が、カポいくつで押さえる形で書いてあるかです。選ぶと原曲キーが決まります（下の小さい字）。保存してある元データは書き換わりません。',
+    `<div class="picker kp"><span class="kprow">${[0,1,2,3,4,5,6,7,8,9,10,11].map(chip).join('')}</span></div>
+     <p class="hint">${w ? `譜面は <b>${esc(w)}</b> の形で書いてあります。` : '譜面のキーが読み取れないので、原曲キーは変わりません。'}
+       原曲キーが分かっているときは、「原曲キー」から選ぶほうが確かです。</p>`);
+}
+// 譜面のキーを n 上げた原曲キー。原曲キーが長調・短調どちらで入っているかは今のものに合わせる
+function keyFromSheet(s, n){
+  const w = sheetKeyOf(s); if (!w) return '';
+  let k = shiftKey(w, n);
+  const cur = String(s.key || '').trim();
+  if (cur){
+    const wMin = /m$/i.test(normTok(w)), cMin = /m$/i.test(normTok(cur));
+    if (wMin && !cMin) k = shiftKey(k.replace(/m$/i, ''), 3);
+    else if (!wMin && cMin) k = shiftKey(k, -3) + 'm';
+  }
+  const flat = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(k);
+  return respellChord(normTok(k), flat).replace(/^([A-G])b/, '$1♭').replace(/^([A-G])#/, '$1♯');
+}
+function setSheetCapoPick(n){
+  const s = curEdit(); if (!s) return;
+  setSheetCapo(s, n);
+  const k = keyFromSheet(s, sheetCapoOf(s));
+  if (k){ s.key = k; s.keyEdited = true; s.keyGuessed = false; }
+  closePop();
+  redrawKeyCard();
+}
+// 弾くときのカポ。見せ方がずれるだけで、譜面の文字は動かさない
 function openEditCapoPick(){
   const s = curEdit(); if (!s) return;
   const sound = shiftKey(s.key, s.transpose || 0);
+  const ta = curEditText(), marks = easyCapoMarks(s, ta ? ta.value : (s.text || ''));
   const chip = n => {
     const pl = shiftKey(sound, -n);
-    return `<button class="pk${n===(s.capo||0)?' on':''}${isEasyKey(pl)?' easy':''}"
+    return `<button class="pk${n===(s.capo||0)?' on':''}${marks[n]?' easy':''}"
       onclick="setEditCapo(${n})">${n===0?'なし':n}<i>${esc(pl||'')}</i></button>`;
   };
-  const playMode = capoBaseOf(s) === 'play';
-  popPick('カポを選ぶ',
-    playMode ? '選ぶと、譜面のコードもその押さえ方に書き換えます。鳴る音は変わりません。'
-             : '譜面は鳴る音（原曲キー）で見せているので、ここではカポを変えても譜面の文字は動きません。曲の画面では、カポに合わせた押さえる形で出ます。',
+  popPick('弾くときのカポを選ぶ',
+    '実際に付けるカポです。選ぶと、その位置で押さえる形で見せます。',
     `<div class="picker kp"><span class="kprow">${[0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
-     <p class="hint">下に出ているのは、そのカポで押さえるキーです。枠の色が付いているのが押さえやすい形です。<br>
-       ${playMode
-         ? '譜面を原曲キーのまま見たいときは、「譜面の音」を<b>カポなしの鳴る音</b>に切り替えてください。'
-         : '押さえる形で見たいときは、「譜面の音」を<b>カポを付けて押さえる形</b>にしてください。'}</p>`);
-}
-// キーを選ぶ（鳴る音のキー。コード譜の文字は動かさない）
+     <p class="hint">下に出ているのは、そのカポで押さえるキーです。枠の色が付いているのは、
+       <b>この曲のコード</b>をそのカポで開放弦で押さえやすいものです。</p>`);
+}// キーを選ぶ（鳴る音のキー。コード譜の文字は動かさない）
 // いま譜面の文字に書かれているキー（＝押さえる形のキー）を見る
 function writtenKeyOf(s){
   const ta = curEditText();
   const text = ta ? ta.value : ((s && s.text) || '');
   if (!String(text).trim()) return '';
   const p = parseSheet(text);
-  const k = p.key || '';
+  // 推測のキーは「カポのぶん上げた鳴る音」で返ってくるので、書いてある形に戻す（「3capo」のメモ行が残っている譜面）
+  const k = (p.keyGuessed && p.capo) ? shiftKey(p.key, -p.capo) : (p.key || '');
   if (!k) return '';
   // キーの見当は ♯ の名前で出てくるので、譜面の書き方に合わせて名前だけ直す（G# → A♭）。
   // 曲に ♯／♭ の指定があればそれに従い、無ければ譜面のコードに多いほうに合わせる
@@ -2079,44 +2132,86 @@ function capoFromKeys(sound, written){
   const a = String(sound||'').trim(), b = String(written||'').trim();
   if (!a || !b) return null;
   const minA = /m$/i.test(normTok(a)), minB = /m$/i.test(normTok(b));
-  if (minA !== minB) return null;        // 長調と短調が食い違うときは当てにしない
   const ra = (/^([A-G][#b♭♯]?)/.exec(normTok(a)) || [])[1];
   const rb = (/^([A-G][#b♭♯]?)/.exec(normTok(b)) || [])[1];
   if (!ra || !rb) return null;
-  const i = pc(normTok(ra)), j = pc(normTok(rb));
+  let i = pc(normTok(ra)), j = pc(normTok(rb));
   if (i < 0 || j < 0) return null;
+  // 長調と短調が食い違うときは、平行調（Dm ⇄ F）として比べる（2026-12-19 三好さん：ハルジオン）。
+  // 同じコードの並びから見当を付けると F と Dm のどちらにも読めるため。短調は3つ上の長調に置き換える
+  if (minA !== minB){ if (minA) i += 3; if (minB) j += 3; }
   return ((i - j) % 12 + 12) % 12;
 }
-// 原曲キーは「この曲が何で鳴るか」の覚え書き。譜面もカポも動かさない
+// 原曲キーを選ぶ。譜面のキーとの差で譜面のカポが決まる。譜面の文字・弾くときのカポは動かさない
 function setEditKey(k){
   const s = curEdit(); if (!s) return;
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
+  // 未設定から初めて選んだときは、弾くときのカポも譜面のカポに合わせる（書いてあるコードのまま見せ続ける）。
+  // そこから弾きやすいカポに自分で動かす
+  const fromUnset = !String(s.key || '').trim() && (parseInt(s.capo, 10) || 0) === sheetCapoOf(s);
   s.key = k;
   s.keyEdited = true; s.keyGuessed = false;
+  const fit = sheetCapoFromKeys(s);
+  if (fit != null) setSheetCapo(s, fit);
+  if (fromUnset && k) s.capo = sheetCapoOf(s);
   closePop();
   redrawKeyCard();
 }
-
-// カポを選ぶ。鳴る音は変えずに押さえ方を変えるものなので、
-// 「押さえる形で書いてある」譜面では、コードの文字も必ず書き換える
+// 弾くときのカポを選ぶ。見せ方だけ変わる
 function setEditCapo(n){
   const s = curEdit(); if (!s) return;
-  const ta = curEditText();
-  // 譜面の文字は「書いたときのカポ」用。曲の画面でカポだけ動かしたあとでも、そこから移す
-  const from = textCapoOf(s), to = Math.max(0, Math.min(12, n));
-  if (ta && capoBaseOf(s) === 'play' && from !== to){
-    const sound = shiftKey(s.key, s.transpose || 0);
-    const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false
-               : keyPrefersFlat(shiftKey(sound, -to));
-    ta.value = retuneText(ta.value, from - to, pref);
-    if (s === draft) draft.text = ta.value;
-  }
-  s.capo = to;
-  s.textCapo = to;
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
+  s.capo = Math.max(0, Math.min(12, n));
   closePop();
   redrawKeyCard();
 }
-
-// 押さえやすい形かどうか（弾き語りでよく使う開放弦のコード）
+/* カポごとの押さえやすさ（2026-12-19 三好さん：ハルジオン）。
+   以前はキーの名前だけ（G なら押さえやすい）で決めていたので、「カポ1・G」と出ても曲の中では
+   F♯・A♭・Fm のような押さえにくいコードばかり、ということがあった。
+   今は譜面に出てくるコードを、そのカポで押さえる形に直して、開放弦で押さえられるものの割合で決める。
+   譜面にコードが無いときだけ、これまで通りキーの名前で決める */
+const EASY_MAJOR = [0, 2, 4, 7, 9];      // C D E G A（と、その 7・maj7・sus4・add9・6 など）
+const EASY_MINOR = [2, 4, 9];            // Dm Em Am（と m7）
+function easyShape(root, q){
+  if (q === 'm') return EASY_MINOR.includes(root);
+  if (q === 'maj7' && root === 5) return true;     // Fmaj7
+  if (q === '7' && root === 11) return true;       // B7
+  return EASY_MAJOR.includes(root);
+}
+// 譜面のコードを「鳴る音」で数える。[{root, q, n}]
+function soundChordsOf(s, text){
+  const writtenCapo = sheetCapoOf(s);
+  const up = writtenCapo + (s.transpose || 0), cnt = {};
+  parseBody(text || '').forEach(b=>(b.chords || []).forEach(c=>{
+    if (c.kind !== 'c') return;
+    const m = /^([A-G][#b♭♯]?)(.*)$/.exec(normTok(String(c.text).split(/[\/／]/)[0]));
+    if (!m) return;
+    const r = pc(normTok(m[1])); if (r < 0) return;
+    const rest = m[2];
+    if (/^(dim|aug|o|\+)/i.test(rest)) return;                 // 減・増は数えない
+    const q = /^m(?!aj)/.test(rest) ? 'm' : /^(maj7|M7|△7?)/.test(rest) ? 'maj7' : /^7/.test(rest) ? '7' : '';
+    const k = ((r + up) % 12 + 12) % 12 + '|' + q;
+    cnt[k] = (cnt[k] || 0) + 1;
+  }));
+  return Object.entries(cnt).map(([k, n])=>{ const [r, q] = k.split('|'); return {root: +r, q, n}; });
+}
+// カポ n で押さえたとき、開放弦で押さえられるコードの割合（0〜1）。コードが無ければ null
+function capoEaseOf(chords, n){
+  let all = 0, ok = 0;
+  chords.forEach(c=>{ all += c.n; if (easyShape(((c.root - n) % 12 + 12) % 12, c.q)) ok += c.n; });
+  return all ? ok / all : null;
+}
+// 0〜12 のカポそれぞれが押さえやすいか。いちばん良いものと、それに近いもの（7割以上）に印を付ける
+function easyCapoMarks(s, text){
+  const chords = soundChordsOf(s, text);
+  const sound = shiftKey(s.key, s.transpose || 0);
+  const ease = [];
+  for (let n = 0; n <= 12; n++) ease.push(capoEaseOf(chords, n));
+  if (ease[0] == null) return ease.map((_, n)=>isEasyKey(shiftKey(sound, -n)));
+  const best = Math.max(...ease);
+  return ease.map(e=>e >= 0.7 && e >= best - 0.1);
+}
+// 押さえやすい形かどうか（弾き語りでよく使う開放弦のコード）。譜面にコードが無いときに使う
 const EASY_KEYS = ['C','G','D','A','E','Am','Em','Dm'];
 function isEasyKey(k){
   const t = normTok(String(k||'').trim());
@@ -2979,7 +3074,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261218-01';
+const APP_BUILD = 'V261219-01';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -3293,6 +3388,7 @@ function shareablePayload(list){
     vgroup:s.vgroup||s.id, vname:s.vname||'',
     key:s.key||'', capo:s.capo||0, bpm:s.bpm||100,
     capoBase:capoBaseOf(s), capoView:!!s.capoView, ...(s.textCapo != null ? {textCapo:s.textCapo} : {}),
+    sheetCapo:sheetCapoOf(s), ...(String(s.sheetKey||'').trim() ? {sheetKey:s.sheetKey} : {}),
     barsPerLine:s.barsPerLine||8, transpose:s.transpose||0, text:s.text||''
   }));
 }
@@ -3520,7 +3616,7 @@ async function connectDrive(){
     await driveFindRoot();
     alertShare('ドライブにつながりました');
     drawDrive();
-    scheduleDriveBackup(false);   // 変わった曲だけ。全曲の送り直しは「整理し直す」から
+    scheduleDriveBackup(false);   // 変わった曲だけ。全曲の送り直しは「ドライブへ全部書き出し直す」から
   }catch(e){
     driveState = 'error';
     driveError = ((e && (e.code || e.name)) || '') + ' ' + ((e && e.message) || String(e));
@@ -3878,7 +3974,8 @@ async function driveRestore(){
           folder: p.folder || f.genre || '取り込み',
           title: p.title || f.name.replace(/\.[^.]+$/, ''),
           artist: p.artist || '', vname: p.vname || '', capoBase: p.capoBase || '',
-          key: p.key, keyGuessed: !!p.keyGuessed, capo: p.capo || 0,
+          ...(p.sheetCapo != null ? {sheetCapo: p.sheetCapo} : {}), ...(p.sheetKey ? {sheetKey: p.sheetKey} : {}),
+          key: p.keyGuessed ? '' : p.key, keyGuessed: false, capo: p.capo || 0,
           bpm: p.bpm || 100,
           nChord: p.blocks.filter(b=>(b.chords||[]).length).length,
           nLyric: p.blocks.reduce((a,b)=>a+((b.lyrics||[]).length), 0)});
@@ -3918,7 +4015,7 @@ function drawDrive(){
       普段の同期は今までどおり Firebase が担当し、ドライブは<b>自分で中身を見られるバックアップ</b>です。<br>
       曲名やジャンルを変えると、<b>ドライブ側も名前を変えて移します</b>（作り直しません）。
       送るのは<b>新しく作った曲と、直した曲だけ</b>です。
-      全曲の送り直しと後始末は「設定 → 読み込み済みの曲を整理し直す」から行います。</p>
+      全曲の送り直しと後始末は「設定 → ドライブへ全部書き出し直す」から行います。</p>
     <div class="btnrow">
       ${on
         ? `<button class="ghost" onclick="driveRestore()" ${driveBusy?'disabled':''}>ドライブから読み戻す</button>
@@ -5329,10 +5426,10 @@ function pickKeyReset(){
 function openCapo(){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   const sound = shiftKey(s.key, s.transpose || 0);
-  const rows = [];
+  const rows = [], marks = easyCapoMarks(s, s.text || '');
   for (let n = 0; n <= 12; n++){
     const play = shiftKey(sound, -n);
-    rows.push({n, play, easy: isEasyKey(play), cur: n === (s.capo||0)});
+    rows.push({n, play, easy: marks[n], cur: n === (s.capo||0)});
   }
   const easy = rows.filter(r=>r.easy && r.n > 0);
   document.getElementById('popName').textContent = 'カポを選ぶ';
@@ -5352,14 +5449,14 @@ function openCapo(){
 }
 function setCapo(n){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
-  if (s.textCapo == null) s.textCapo = s.capo || 0;
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
   s.capo = Math.max(0, Math.min(12, n));
   persist(); closePop(); render();
 }
 function capo(n){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   // 最初に動かすとき、いま書いてある譜面が何カポ用だったかを記録する
-  if (s.textCapo == null) s.textCapo = s.capo || 0;
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
   s.capo = Math.max(0, Math.min(12, (s.capo||0)+n));
   persist(); render();
 }
@@ -5566,7 +5663,9 @@ function songToMd(s){
   const fm = ['---', 'title: ' + s.title, 'artist: ' + (s.artist||''),
     ...((s.vname||'').trim() ? ['version: ' + s.vname.trim()] : []),
     ...(capoBaseOf(s) === 'sound' ? ['capobase: sound'] : []),
-    'key: ' + (s.key||''), 'capo: ' + (s.capo||0), 'bpm: ' + (s.bpm||''),
+    'key: ' + (s.key||''), 'capo: ' + (s.capo||0),
+    ...(sheetCapoOf(s) !== (s.capo||0) ? ['sheetcapo: ' + sheetCapoOf(s)] : []),
+    ...(String(s.sheetKey||'').trim() ? ['sheetkey: ' + s.sheetKey] : []), 'bpm: ' + (s.bpm||''),
     'transpose: ' + (s.transpose||0), 'folder: ' + (s.folder||'未分類'),
     'updated: ' + new Date().toISOString(), 'format: 1', '---', '', ''].join('\n');
   return fm + s.text + '\n';
@@ -5768,7 +5867,7 @@ function livePreview(){
   const s = songs.find(x=>x.id===editing); if (!s) return;
   const tmp = {...s, text: document.getElementById('eText').value,
     transpose: 0,
-    capo: s.capo || 0, textCapo: textCapoOf(s)};
+    capo: s.capo || 0, sheetCapo: sheetCapoOf(s)};
   const keep = box.scrollTop, keepX = box.scrollLeft;
   box.innerHTML = '';
   box.appendChild(renderAligned(tmp, {lineToggle: toggleLineAt}));
@@ -5828,6 +5927,8 @@ function renderAligned(song, opts){
         sp.textContent = t.raw;
         if (c.kind === 'c'){
           const look = transposeChord(c.text, n, pref);
+          // 譜面の文字は書き換えないので、ずらすのは見せ方だけ（弾くときのカポ／鳴る音の形で出す）
+          if (n) sp.textContent = look;
           sp.tabIndex = 0;
           sp.onclick = e=>{ e.stopPropagation(); showChord(look); };
           sp.onkeydown = e=>{ if (e.key === 'Enter'){ e.preventDefault(); showChord(look); } };
@@ -5980,33 +6081,16 @@ function insertMemo(text){
   alertShare('メモを入れました');
 }
 
-// 譜面のコードが「押さえる形」か「鳴る音」かを決める。文字も合わせて書き換える
+// 編集画面の見せ方を「押さえる形」⇄「鳴る音」で切り替える。譜面の文字は動かさない（2026-12-19 作り直し）
 function setCapoBase(v){
   const s = curEdit(); if (!s) return;
   const next = v === 'sound' ? 'sound' : 'play';
   if (capoBaseOf(s) === next) return;
-  // 譜面の音は「どちらで見せるか」の切り替え。鳴る音は変えずに、譜面の文字を書き換える
-  //   押さえる形（カポ1で G）⇄ 鳴る音（A♭）
-  // 以前は文字を動かさず「この譜面は何で書いてあるか」の指定だけだったので、
-  // 切り替えても譜面が変わらず、食い違いが出ていた（2026-12-04 三好さんの報告で直した）
-  const ta = curEditText();
-  const capoN = parseInt(s.capo, 10) || 0;
-  const fromCapo = textCapoOf(s);                       // いまの文字が何カポ用か
-  const toCapo   = capoN;                               // 切り替えたあとは今のカポに合わせる
-  const sound = shiftKey(s.key, s.transpose || 0);
-  // 押さえる形 → 鳴る音 は fromCapo ぶん上げる。鳴る音 → 押さえる形 は今のカポぶん下げる
-  const up = next === 'sound' ? fromCapo : -toCapo;
-  if (ta && up){
-    const goal = next === 'sound' ? sound : shiftKey(sound, -toCapo);
-    const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(goal);
-    ta.value = retuneText(ta.value, up, pref);
-    if (s === draft) draft.text = ta.value;
-  }
+  // 古いデータは capoBase で譜面のカポを決めているので、切り替える前に今の値を書き留める
+  if (s.sheetCapo == null) setSheetCapo(s, sheetCapoOf(s));
   s.capoBase = next;
-  s.textCapo = toCapo;
   redrawKeyCard();
 }
-
 // いまの編集内容を、元の版を残したまま別バージョンとして足す
 function saveAsVersion(){
   const base = songs.find(x=>x.id===editing); if (!base) return;
@@ -6183,16 +6267,13 @@ function addSelectedToPlaylist(){
   choosePlaylist([...selected]);
 }
 
-/* ---- 読み込み済みの曲を整理し直す ---- */
-let tidyRekey = false;
-
-// 何が変わるかを先に出す（まだ保存はしない）
-// 譜面の文字から見えるキーは「押さえる形」。カポのぶん上げたものが鳴る音になる
-function soundKeyGuess(text, capo){
-  const g = guessKey(parseBody(text || ''));
-  if (!g) return '';
-  const played = g.root + (g.mode === 'minor' ? 'm' : '');
-  return capo ? shiftKey(played, capo) : played;
+/* ---- キー名の比べ方 ----
+   （ここにあった「読み込み済みの曲を整理し直す」は 2026-12-19 に外した。三好さん：全曲取り込み済みで役目を終えた。
+    イントロの回し分として頭に入れている空行まで詰めてしまうため） */
+// 譜面のキーと比べるとき用：同じキーか、平行調（F と Dm）なら合っているとみなす
+function sameKeyOrRelative(a, b){
+  if (sameKeyName(a, b)) return true;
+  return capoFromKeys(a, b) === 0;
 }
 // キー名が同じものを指しているか。B♭ と A# は同じ、C と Am は別
 function sameKeyName(a, b){
@@ -6203,110 +6284,16 @@ function sameKeyName(a, b){
   return ia >= 0 && ia === ib;
 }
 
-function tidyPlan(){
-  const out = [];
-  songs.forEach(s=>{
-    const p = parseSheet(s.text || '', {knownTitle: !!String(s.title || '').trim()});
-    const next = {...s}, why = [];
-    if (p.body && p.body !== s.text){
-      next.text = p.body;
-      const before = (s.text||'').split('\n').length;
-      const after  = p.body.split('\n').length;
-      why.push('本文から曲情報の行を外す（' + before + '行 → ' + after + '行）');
-    }
-    if (!s.artist && p.artist){ next.artist = p.artist; why.push('アーティスト: ' + p.artist); }
-    if (!s.capo && p.capo){ next.capo = p.capo; why.push('カポ: ' + p.capo); }
-    if (!s.bpm && p.bpm){ next.bpm = p.bpm; why.push('テンポ: ' + p.bpm); }
-
-    // 鳴る音のキーを割り出す。
-    // 譜面に key: と書いてあればそれを信じ、無ければコードから推測してカポのぶん上げる
-    // （譜面のコードは押さえる形なので、そのままだとカポのぶん低い）
-    const capoNow = next.capo != null ? next.capo : (s.capo || 0);
-    const textNow = next.text != null ? next.text : (s.text || '');
-    const want = (p.key && !p.keyGuessed) ? p.key : soundKeyGuess(textNow, capoNow);
-
-    if (!s.key && want){
-      next.key = want;
-      why.push('キー: ' + want);
-    } else if (tidyRekey && want && !sameKeyName(want, s.key)){
-      next.key = want;
-      why.push('キー: ' + (s.key || '—') + ' → ' + want + (p.keyGuessed ? '（推測）' : ''));
-    } else if (!tidyRekey && capoNow > 0 && s.key && want){
-      // 以前は譜面のコードからキーを決めていたので、カポのぶん低いまま入っている曲がある。
-      // 欄のキーが「押さえる形」と一致していて、鳴る音と食い違うときだけ直す
-      const played = soundKeyGuess(textNow, 0);
-      if (played && sameKeyName(s.key, played) && !sameKeyName(s.key, want)){
-        next.key = want;
-        why.push('キーの欄が押さえ方のままでした: ' + s.key + ' → ' + want +
-                 '（カポ' + capoNow + 'ぶん上げて鳴る音にする）');
-      }
-    }
-    if (why.length) out.push({id:s.id, title:s.title, next, why});
-  });
-  return out;
+// ドライブへ全部書き出し直す（以前は「整理し直す」の中にあった）。
+// 全曲を書き出し直し、消した曲のファイルをゴミ箱へ、どの曲にもひも付かないファイルを「_ふるい」へまとめる
+async function driveExportAll(){
+  if (isViewer || driveState !== 'on') return;
+  alertShare('ドライブに書き出しています…');
+  const r = await runDriveBackup(true);
+  alertShare(r && r.error
+    ? 'ドライブへの書き出しでつまずきました: ' + r.error
+    : 'ドライブへの書き出しが終わりました（' + ((r && r.note) || '変更なし') + '）');
 }
-
-let tidyDrive = true;
-function openTidy(){
-  if (isViewer) return;
-  const plan = tidyPlan();
-  const drive = (driveState === 'on');
-  const doDrive = drive && tidyDrive;
-  document.getElementById('popName').innerHTML = '読み込み済みの曲を整理し直す'
-    + '<button class="qb" style="margin-left:8px;vertical-align:2px" onclick="openHelp(\'tidy\')" aria-label="説明">?</button>';
-  document.getElementById('popDesc').textContent =
-    plan.length ? `${plan.length} 曲に直すところがあります。` : '曲の欄に直すところはありません。';
-  document.getElementById('popGrid').innerHTML = `<div style="flex:1 1 100%">
-    <label class="brow" style="margin-bottom:8px">
-      <input type="checkbox" ${tidyRekey?'checked':''} onchange="tidyRekey=this.checked;openTidy()">
-      <span class="bn">キーも推測し直す
-        <div class="bf">自分で設定したキーも、譜面のコードから付け直します</div></span>
-    </label>
-    ${drive ? `<label class="brow" style="margin-bottom:12px">
-      <input type="checkbox" ${tidyDrive?'checked':''} onchange="tidyDrive=this.checked;openTidy()">
-      <span class="bn">Google ドライブにも全部書き出す
-        <div class="bf">全曲を書き出し直して、消した曲のファイルをゴミ箱へ、
-          どの曲にもひも付かないファイルを「${DRIVE_OLD}」へまとめます</div></span>
-    </label>` : ''}
-    ${plan.length ? `<div class="tidylist">` + plan.map(x=>`
-        <div class="shrow" style="display:block">
-          <b style="font-size:.86rem">${esc(x.title || '(曲名なし)')}</b>
-          <div class="sf" style="margin-top:3px">${x.why.map(esc).join('<br>')}</div>
-        </div>`).join('') + `</div>` : ''}
-    <div class="btnrow" style="margin-top:12px">
-      ${(plan.length || doDrive) ? '<button class="act" onclick="applyTidy()">整理する</button>' : ''}
-      <button class="ghost" onclick="closePop()">${(plan.length||doDrive)?'やめる':'閉じる'}</button>
-    </div>
-    <p class="hint">直すのは曲名・アーティスト・キー・カポ・テンポの<b>欄</b>だけで、譜面の文字は触りません。
-      元に戻せないので、心配なら先に書き出してください。<br>
-      古い読み取りで行が崩れている曲は、これでは直りません。元のファイルから取り込み直してください。</p>
-  </div>`;
-  document.getElementById('pop').hidden = false;
-}
-async function applyTidy(){
-  const plan = tidyPlan();
-  const doDrive = (driveState === 'on') && tidyDrive;
-  if (!plan.length && !doDrive) return;
-  if (plan.length){
-    const byId = new Map(plan.map(x=>[x.id, x.next]));
-    songs = songs.map(s=>{
-      const n = byId.get(s.id);
-      return n ? {...n, v:2} : s;
-    });
-    persist();
-  }
-  closePop();
-  render();
-  if (plan.length) alertShare(`${plan.length} 曲を整理しました`);
-  if (doDrive){
-    alertShare('ドライブに書き出しています…');
-    const r = await runDriveBackup(true);
-    alertShare(r && r.error
-      ? 'ドライブへの書き出しでつまずきました: ' + r.error
-      : 'ドライブへの書き出しが終わりました（' + ((r && r.note) || '変更なし') + '）');
-  }
-}
-
 /* ---- 全部消す ---- */
 function askResetAll(){
   document.getElementById('popName').textContent = 'すべての曲を消します';
@@ -6869,7 +6856,8 @@ async function takeFiles(fileList){
       artist: p.artist || '',
       vname: p.vname || '',
       capoBase: p.capoBase || '',
-      key: p.key, keyGuessed: !!p.keyGuessed, capo: p.capo || 0,
+      ...(p.sheetCapo != null ? {sheetCapo: p.sheetCapo} : {}), ...(p.sheetKey ? {sheetKey: p.sheetKey} : {}),
+      key: p.keyGuessed ? '' : p.key, keyGuessed: false, capo: p.capo || 0,
       bpm: p.bpm || 100, nChord:nC,
       nLyric: p.blocks.reduce((a,b)=>a+((b.lyrics||[]).length),0)});
   }
@@ -7096,8 +7084,9 @@ function importBatch(){
     songs.push({id, vgroup: grp,
       vname: mode === 'version' ? uniqueVersionName(grp, b.vname) : '',
       ...(b.capoBase ? {capoBase: b.capoBase} : {}),
+      ...(b.sheetCapo != null ? {sheetCapo: b.sheetCapo, textCapo: b.sheetCapo} : {}), ...(b.sheetKey ? {sheetKey: b.sheetKey} : {}),
       folder:b.folder||'未分類', title:b.title,
-      artist:b.artist||'', key:(b.key||'C').trim(), capo:b.capo||0,
+      artist:b.artist||'', key:(b.key||'').trim(), capo:b.capo||0,
       bpm:b.bpm||100, barsPerLine:8, transpose:0, plays:0, v:2, text:b.text});
   });
   persist();
@@ -7253,8 +7242,7 @@ function settingsHtml(){
       </div>
       <div class="msec" style="margin-top:16px">曲のデータ</div>
       <div class="mlist">
-        <div class="mrow"><button class="mn mnb" onclick="openTidy()">読み込み済みの曲を整理し直す<i>曲名・キー・カポ・テンポの欄を付け直す／ドライブへ全部書き出す</i></button>
-          <button class="qb" onclick="openHelp('tidy')" aria-label="説明">?</button></div>
+        ${driveState === 'on' ? `<div class="mrow"><button class="mn mnb" onclick="driveExportAll()">ドライブへ全部書き出し直す<i>全曲を書き出し直し、消した曲のファイルをゴミ箱へ、ひも付かないファイルを「${DRIVE_OLD}」へまとめます</i></button></div>`: ''}
         <div class="mrow"><button class="mn mnb" onclick="askResetAll()" style="color:#c0392b">すべての曲を消す<i>この端末とクラウドの両方から消えます。元に戻せません</i></button></div>
       </div>
     </div>
@@ -9123,10 +9111,11 @@ function applyParsedToDraft(text, fileName){
   draft.text   = text;
   draft.title  = p.title || (fileName || '').replace(/\.[^.]+$/,'') || '';
   draft.artist = p.artist || '';
-  draft.key    = p.key || '';
+  // 原曲キーは推測で入れない（未設定のまま。自分で選ぶ）2026-12-19
+  draft.key    = p.keyGuessed ? '' : (p.key || '');
   draft.capo   = p.capo || 0;
   if (p.folder) draft.folder = p.folder;
-  draft.keyGuessed = !!p.keyGuessed;
+  draft.keyGuessed = false;
   draft.keyEdited  = false;
 }
 
@@ -9143,15 +9132,15 @@ function previewDraft(){
   // 欄が空なら、貼り付けた内容から拾って埋める
   if (!draft.title && p.title) draft.title = p.title;
   if (!draft.artist && p.artist) draft.artist = p.artist;
-  if (!draft.keyEdited && !draft.key && p.key){
-    draft.key = p.key; draft.keyGuessed = !!p.keyGuessed;
-    const kb = document.getElementById('keyBtn');
-    if (kb) kb.innerHTML = keyBtnLabel(draft);
-    const kn = document.getElementById('keyNote');
-    if (kn) kn.innerHTML = keyNoteHtml(draft);
-    const cb = document.getElementById('capoBtn');
-    if (cb) cb.innerHTML = capoBtnLabel(draft);
+  if (!draft.keyEdited && !draft.key && p.key && !p.keyGuessed){
+    draft.key = p.key; draft.keyGuessed = false;
   }
+  // 貼り付けた・打ち込んだ譜面に合わせて、譜面のキーや説明を毎回出し直す（原曲キーは推測で入れない）
+  // （refreshKeyRow はここを呼び返すので使わない）
+  [['keyBtn', keyBtnLabel], ['sheetKeyBtn', sheetKeyBtnLabel], ['sheetCapoBtn', sheetCapoBtnLabel],
+   ['capoBtn', capoBtnLabel], ['keyNote', keyNoteHtml]].forEach(([id, f])=>{
+    const el = document.getElementById(id); if (el) el.innerHTML = f(draft);
+  });
   const nChord = p.blocks.filter(b=>(b.chords||[]).length).length;
   const nLyric = p.blocks.reduce((a,b)=>a+((b.lyrics||[]).length),0);
   const chords = new Set();
@@ -9168,7 +9157,7 @@ function previewDraft(){
   const keep = prev.scrollTop, keepX = prev.scrollLeft;
   prev.innerHTML = '';
   const tmp = {...draft, key, capo:(parseInt(draft.capo,10)||0),
-               textCapo: textCapoOf({...draft, capo:(parseInt(draft.capo,10)||0)}),
+               sheetCapo: sheetCapoOf({...draft, capo:(parseInt(draft.capo,10)||0)}),
                transpose:0, bpm:100, barsPerLine:8, text:draft.text};
   prev.appendChild(renderAligned(tmp, {lineToggle: toggleLineAt}));
   drawPrevAlign();
@@ -9199,7 +9188,8 @@ function saveDraft(){
       artist: draft.artist || p.artist || '',
       key: (draft.key || p.key || 'C').trim(),
       capoBase: capoBaseOf(draft),
-      textCapo: textCapoOf({...draft, capo}),
+      sheetCapo: sheetCapoOf({...draft, capo}), textCapo: sheetCapoOf({...draft, capo}),
+      ...(String(draft.sheetKey||'').trim() ? {sheetKey: draft.sheetKey} : {}),
       capo,
       bpm: draft.bpm || p.bpm || 100, barsPerLine:8, transpose:0, plays:0, v:2, sv:2, text};
     if (draft.acc) one.acc = draft.acc;
