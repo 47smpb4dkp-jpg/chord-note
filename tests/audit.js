@@ -66,7 +66,7 @@ r = await E(()=>{
 // ---- 7. 移調とカポ ----
 // カポは鳴る音を変えず、押さえる形だけ変える
 r = await E(()=>{
-  const s=songs[0]; s.key='F'; s.capo=3; setSheetCapo(s,3); s.transpose=0; s.capoBase='play';
+  const s=songs[0]; s.key='F'; s.capo=3; s.textCapo=3; s.transpose=0; s.capoBase='play';
   const at3={shift:shiftOf(s), sound:soundKeyOf(s), play:playKeyOf(s)};
   s.capo=5; const at5={shift:shiftOf(s), sound:soundKeyOf(s), play:playKeyOf(s)};
   s.capo=0; const at0={shift:shiftOf(s), sound:soundKeyOf(s), play:playKeyOf(s)};
@@ -107,16 +107,15 @@ r = await E(()=>{
 r = await E(()=>{
   draft={text:'',title:'',artist:'',key:'',capo:0,folder:'',keyEdited:false,keyGuessed:false};
   go('new');
-  draft.text="G D Em C\nあ"; document.getElementById('draftText').value=draft.text; previewDraft();
+  draft.text="G D Em C\nあ"; previewDraft();
   const btn=document.getElementById('keyBtn');
   const note=document.getElementById('keyNote');
   return {key:draft.key,
           btn: btn ? btn.textContent.trim().split('\n')[0] : '(なし)',
           note: note ? note.textContent.replace(/\s+/g,' ').trim().slice(0,80) : '(なし)'};
 });
-// 2026-12-19 から原曲キーは推測で入れない。未設定のまま、譜面の形（G）だけ説明に出す
-(r.key === '' && /^未設定/.test(r.btn) && r.note.indexOf('G の形') >= 0)
-  ? ok('キー自動推測とボタン','原曲キーは未設定、譜面は G の形と出る')
+(r.key && r.btn.indexOf(r.key) === 0 && r.note.indexOf(r.key + ' で鳴る曲') >= 0)
+  ? ok('キー自動推測とボタン',`${r.key} がボタンにも説明にも出る`)
   : ng('キー自動推測とボタン', JSON.stringify(r));
 
 // ---- 11. fitSheet が消えた窓を触っていないか ----

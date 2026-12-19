@@ -29,7 +29,7 @@ const {chromium}=require('playwright');
   await p.waitForTimeout(400);
   await p.locator('#draftTitle').fill('新曲');
   await p.locator('#keyBtn').click(); await p.waitForTimeout(300);
-  await p.locator('#popGrid .pk', {hasText:/^G(\s|カポ|なし|$)/}).first().click(); await p.waitForTimeout(250);
+  await p.locator('#popGrid .pk', {hasText:/^G$/}).first().click(); await p.waitForTimeout(250);
   await p.locator('#capoBtn').click(); await p.waitForTimeout(200);
   await p.locator('#popGrid .pk').nth(2).click(); await p.waitForTimeout(250);
   console.log('draft text after capo2:', await p.locator('#draftText').inputValue());
