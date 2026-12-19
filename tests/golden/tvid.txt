@@ -27,7 +27,7 @@
 見るだけのリンクを作る
 録画中? 1 / 時計: 00:02
 最小化: min / プレビュー見える: false
-アップロード: [{"meta":{"name":"朝_<日時印>.mp4","parents":["VIDFOLDER"],"appProperties":{"cnId":"a"}},"len":"<バイト数>"},{"bytes":<バイト数>,"type":"video/mp4;codecs=vp9,opus"}]
+アップロード: [{"meta":{"name":"朝_<日時印>.mp4","parents":["VIDFOLDER"],"appProperties":{"cnId":"a"}},"len":"<バイト数>"},{"bytes":<バイト数>,"type":"video/mp4;codecs=<形式>"}]
 曲に残った記録: [{"id":"VID1","name":"朝_<日時印>.mp4","at":"<ISO時刻>","mb":0.3}]
 箱は消えた: true
 メニュー後:

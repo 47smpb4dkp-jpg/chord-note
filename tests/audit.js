@@ -103,7 +103,7 @@ r = await E(()=>{
 });
 /C/.test(r) ? ok('新規登録のプレビュー', r.slice(0,40)) : ng('新規登録のプレビュー', r);
 
-// ---- 10. キー自動推測とボタンの同期 ----
+// ---- 10. 登録ではキーを推測で入れない（2026-12-19 改）。ボタンも説明も「未設定」でそろう ----
 r = await E(()=>{
   draft={text:'',title:'',artist:'',key:'',capo:0,folder:'',keyEdited:false,keyGuessed:false};
   go('new');
@@ -114,9 +114,9 @@ r = await E(()=>{
           btn: btn ? btn.textContent.trim().split('\n')[0] : '(なし)',
           note: note ? note.textContent.replace(/\s+/g,' ').trim().slice(0,80) : '(なし)'};
 });
-(r.key && r.btn.indexOf(r.key) === 0 && r.note.indexOf(r.key + ' で鳴る曲') >= 0)
-  ? ok('キー自動推測とボタン',`${r.key} がボタンにも説明にも出る`)
-  : ng('キー自動推測とボタン', JSON.stringify(r));
+(r.key === '' && r.btn.indexOf('未設定') === 0 && r.note.indexOf('未設定') >= 0)
+  ? ok('キーは推測で入れない','ボタンにも説明にも「未設定」と出る')
+  : ng('キーは推測で入れない', JSON.stringify(r));
 
 // ---- 11. fitSheet が消えた窓を触っていないか ----
 r = await E(()=>{ try{ const a=document.getElementById('editPrev'); if(a) fitSheet(a); return 'ok'; }catch(e){ return 'ERROR '+e.message; } });

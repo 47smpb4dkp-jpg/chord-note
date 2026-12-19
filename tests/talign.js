@@ -37,7 +37,8 @@ console.log('=== 窓の寸法 ===');
 console.log(await pg.evaluate(()=>{
   const a=document.getElementById('eText').getBoundingClientRect();
   const b=document.getElementById('editPrev').getBoundingClientRect();
-  const r=x=>({top:Math.round(x.top),h:Math.round(x.height),w:Math.round(x.width)});
+  // 画面の上からの位置は字の高さで1px変わる（端末の違い）。見たいのは左右のそろいなので、入力欄との差が3px未満かだけを出す（行ごとのずれは下で0.1pxまで見る）
+  const r=x=>({入力欄と縦がそろう:Math.abs(x.top-a.top)<3,h:Math.round(x.height),w:Math.round(x.width)});
   const ca=getComputedStyle(document.getElementById('eText'));
   const cb=getComputedStyle(document.getElementById('editPrev').querySelector('.aligned'));
   return JSON.stringify({入力欄:r(a), 確認:r(b),

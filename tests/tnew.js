@@ -17,7 +17,7 @@ console.log('左右の窓:', await pg.evaluate(()=>!!document.getElementById('dr
 
 await pg.fill('#draftText', "F#m      C#m      D        A\nきみのこえがきこえる\nBm       E        F#m\nよあけのまちで");
 await pg.waitForTimeout(500);
-console.log('\n自動推測されたキー:', await pg.evaluate(()=>draft.key));
+console.log('\nキーは推測で入れない（未設定）:', await pg.evaluate(()=>draft.key===''&&draft.capo===0));
 console.log('左右一致:', await pg.evaluate(()=>{
   const src=document.getElementById('draftText').value.split('\n');
   const rows=[...document.querySelectorAll('#draftPrev .arow')];

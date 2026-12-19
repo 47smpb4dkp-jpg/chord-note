@@ -26,6 +26,8 @@ RULES = [
     # 録画のバイト数（エンコーダの出力なので毎回わずかに違う）
     (r'"len":"\d+"',                                 '"len":"<バイト数>"'),
     (r'"bytes":\s*\d+',                              '"bytes":<バイト数>'),
+    # 録画の圧縮形式。ブラウザが使えるものを選ぶので端末で違う（vp9,opus／avc1,mp4a）。mp4 であることは残して見る
+    (r'"video/mp4;codecs=(?:vp9,opus|avc1[.\w]*,mp4a[.\w]*)"', '"video/mp4;codecs=<形式>"'),
 ]
 
 def norm(s):

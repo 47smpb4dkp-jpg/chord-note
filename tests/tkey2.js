@@ -18,11 +18,11 @@ const {chromium}=require('playwright');
   console.log('はじめ    :', await st(), '| 譜面:', await txt());
   console.log('まとめ文  :', (await p.locator('#keyNote').innerText()).replace(/\n/g,' '));
 
-  // ① 原曲キーを変えても、譜面もカポも動かない
+  // ① 原曲キーを変えると、譜面は動かずカポが決まる（2026-12-19 改）
   await p.locator('#keyBtn').click(); await p.waitForTimeout(300);
   console.log('\n① キー選択画面の ♯ 一覧:', (await p.locator('#popGrid .kprow').first().innerText()).replace(/\n/g,' '));
   await p.locator('#popGrid .pk', {hasText:/^G$/}).first().click(); await p.waitForTimeout(400);
-  console.log('   原曲キーGに:', await st(), '| 譜面:', await txt(), '（譜面とカポが不動ならOK）');
+  console.log('   原曲キーGに:', await st(), '| 譜面:', await txt(), '（譜面 D のまま・カポ5 ならOK）');
 
   // ② ♭表示に切り替える
   await p.locator('#keyBtn').click(); await p.waitForTimeout(300);
@@ -48,15 +48,13 @@ const {chromium}=require('playwright');
   console.log('   戻した:', (await p.locator('#baseBtn').innerText()).replace(/\n/g,' / '), await st(),
     '| 元どおり:', (await p.locator('#eText').inputValue())===before);
 
-  // ⑤ 食い違いの表示と「合わせる」
+  // ⑤ 食い違いの表示。原曲キーを選び直すとカポが合う（2026-12-19 改）
   await open();
   await p.evaluate(()=>{ curEdit().key='A'; redrawKeyCard(); }); await p.waitForTimeout(400);
   console.log('\n⑤ 食い違い:', (await p.locator('#keyNote').innerText()).replace(/\n/g,' '));
-  await p.locator('#keyNote .mini', {hasText:'合わせる'}).click(); await p.waitForTimeout(400);
-  console.log('   画面の案内:', (await p.locator('#popGrid .sub').last().innerText()).replace(/\n/g,' '));
-  // 「合わせる」は譜面を移調せず、原曲キーと譜面の差からカポを決める（2026-12-04 改）
-  await p.locator('#popGrid button', {hasText:'カポを原曲キーに合わせる'}).click(); await p.waitForTimeout(500);
-  console.log('   合わせたあと:', await st(), '| 譜面:', await txt(), '（譜面 D のまま・A と D の差でカポ7 になればOK）');
+  await p.locator('#keyBtn').click(); await p.waitForTimeout(300);
+  await p.locator('#popGrid .pk', {hasText:/^A$/}).first().click(); await p.waitForTimeout(500);
+  console.log('   選び直したあと:', await st(), '| 譜面:', await txt(), '（譜面 D のまま・A と D の差でカポ7 になればOK）');
   console.log('   まとめ文:', (await p.locator('#keyNote').innerText()).replace(/\n/g,' '));
   await p.screenshot({path:'key2.png', clip:{x:0,y:0,width:1280,height:420}});
   console.log('\nerrs', errs.filter(e=>e.startsWith('PAGEERROR')));

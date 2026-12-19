@@ -14,7 +14,7 @@ const {chromium}=require('playwright');
   console.log('一覧の下に残っていないか:', (await p.locator('#view').innerText()).includes('端末の空き容量を見る') ? '残っている' : 'なし',
     '/ すべての曲を消す:', (await p.locator('#view').innerText()).includes('すべての曲を消す') ? '残っている' : 'なし');
   await p.locator('#hdrInner button', {hasText:'設定'}).click(); await p.waitForTimeout(1300);
-  console.log('--- 設定画面 ---\n' + (await p.locator('#view').innerText()).slice(0,1100));
+  console.log('--- 設定画面 ---\n' + (await p.locator('#view').innerText()).replace(/\d+(?:\.\d+)?\s*(?:KB|MB|バイト)/g, '<容量>').slice(0,1100));
   await p.screenshot({path:'set1.png', fullPage:true});
   // 「整理し直す」は 2026-12-19 に外した。項目が残っていないか
   console.log('整理し直す:', (await p.locator('#view').innerText()).includes('整理し直す') ? '残っている' : 'なし');
@@ -28,7 +28,7 @@ const {chromium}=require('playwright');
   console.log('閉じたあと一覧:', (await p.locator('#view').innerText()).slice(0,60).replace(/\n/g,' '));
   // 容量エラーからの導線
   await p.evaluate(()=>openStorage()); await p.waitForTimeout(1200);
-  console.log('openStorage:', await p.evaluate(()=>settingsOpen), '/ 容量欄:', (await p.locator('#storageBox').innerText()).slice(0,80).replace(/\n/g,' '));
+  console.log('openStorage:', await p.evaluate(()=>settingsOpen), '/ 容量欄:', (await p.locator('#storageBox').innerText()).replace(/\d+(?:\.\d+)?\s*(?:KB|MB|バイト)/g, '<容量>').slice(0,80).replace(/\n/g,' '));
   // タブを移ると閉じる
   await p.evaluate(()=>go('pl')); await p.waitForTimeout(300);
   console.log('タブ移動で閉じる:', await p.evaluate(()=>settingsOpen));
