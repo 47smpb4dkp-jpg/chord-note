@@ -1146,6 +1146,23 @@ function check(group, name, pass, detail){
   check('Z','作曲者・バンドの並びは かな（あいうえお順）→ 漢字 → ABC 順 → 数字 →「不明」。見出しもこの順',
     za.sorted === 'あいみょん,いきものがかり,サザンオールスターズ,スピッツ,中島みゆき,米津玄師,aiko,ＡＫＢ４８,Bump of Chicken,10-FEET,不明' && za.heads === 'あいみょん,スピッツ,aiko,Bump of Chicken',
     JSON.stringify(za));
+  // ジャンル・作曲者の中の曲も、曲名のあいうえお順（2026-12-20）
+  const zsort = await p.evaluate(()=>{
+    const keep = {songs: songs, groupMode, folderFilter}, o = {};
+    const T = ['夢を信じて','Zoo','とんぼ','ハルジオン','「あの歌」','カントリーロード','1984','愛をこめて','apple','がらがら','かもめ'];
+    songs = T.map((t, i)=>({id:'zt'+i, title:t, artist:i%2?'甲':'乙', folder:'ロック', text:'', key:'', capo:0}));
+    const names = ()=>[...document.querySelectorAll('.songrow .nm')].map(b=>b.firstChild.textContent.trim()).join(',');
+    groupMode = 'folder'; folderFilter = null; go('list'); o.genre = names(); o.nav = listOrder.map(i=>songs.find(s=>s.id===i).title).join(',');
+    folderFilter = 'ロック'; render(); o.one = names();
+    groupMode = 'artist'; folderFilter = '甲'; render(); o.artist = names();
+    o.data = songs.map(s=>s.title).join() === T.join();
+    songs = keep.songs; groupMode = keep.groupMode; folderFilter = keep.folderFilter; go('list');
+    return o;
+  });
+  const ZT = '「あの歌」,かもめ,がらがら,カントリーロード,とんぼ,ハルジオン,愛をこめて,夢を信じて,apple,Zoo,1984';
+  check('Z','ジャンルの中の曲は曲名の かな → 漢字 → ABC 順 → 数字。1つに絞っても同じ', zsort.genre === ZT && zsort.one === ZT, JSON.stringify(zsort));
+  check('Z','作曲者・バンドの中の曲も同じ順。前後の曲へ移る順もそろう。保存データの順は変えない',
+    zsort.artist === 'がらがら,カントリーロード,ハルジオン,愛をこめて,Zoo' && zsort.nav === ZT && zsort.data, JSON.stringify(zsort));
   // 音を鳴らしていないときは出口を閉じる（iPhone のロック画面に再生欄が残らないように）
   const zi = await p.evaluate(async ()=>{
     const o = {};

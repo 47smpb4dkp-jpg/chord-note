@@ -3046,7 +3046,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261219-03';
+const APP_BUILD = 'V261220-01';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -4046,6 +4046,13 @@ function artistRank(name){
 function compareArtist(a, b){
   return (artistRank(a) - artistRank(b)) || ARTIST_COLL.compare(String(a).normalize('NFKC'), String(b).normalize('NFKC'));
 }
+// 曲名の並び（2026-12-20 三好さん）。ジャンル・作曲者のどちらで分けたときも、その中の曲をこの順で出す。
+// 決まりは作曲者と同じ。頭の「」や ( などの記号は飛ばして、中の文字で見る
+function compareTitle(a, b){
+  const key = t => { const n = String(t||'').normalize('NFKC').trim(); return n.replace(/^[^\p{L}\p{N}]+/u, '') || n; };
+  const x = key(a), y = key(b), rank = k => k === '不明' ? 1 : artistRank(k);
+  return (rank(x) - rank(y)) || ARTIST_COLL.compare(x, y);
+}
 let batch = [];        // 一括読み込みの候補
 let batchEdit = null;  // 一括の中で編集している番号
 
@@ -5018,7 +5025,7 @@ function renderInner(){
     } else {
       const groups = folderFilter ? [folderFilter] : groupNames;
       for (const g of groups){
-        const items = reps.filter(x=>keyOf(x)===g);
+        const items = reps.filter(x=>keyOf(x)===g).sort((a,b)=>compareTitle(a.title, b.title));
         if (!items.length) continue;
         html += `<div class="secthead" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">${esc(g)}
           <button class="mini" onclick="selectGenre('${esc(g)}',true)">このジャンルを選択</button>
