@@ -1632,7 +1632,8 @@ function keyNoteHtml(s){
   const target  = sheetTargetKeyOf(s);
   const written = writtenKeyOf(s);
   if (!hasKey(s)) return `<p class="sub" style="margin:7px 0 0">原曲キーは<b>未設定</b>です。${
-    written ? `譜面は <b>${esc(written)}</b> で書いてあります。` : ''}原曲キーを選ぶと、カポが決まります。</p>`;
+    written ? `譜面は <b>${esc(written)}</b> で書いてあります。` : ''}${s === draft
+      ? '新規登録では、原曲キーを選んでもカポは 0 のままです。' : '原曲キーを選ぶと、カポが決まります。'}</p>`;
   // 平行調（E♭ と Cm）は同じ譜面なので、食い違いとは見ない。合っているときは、上の「押さえるのは」と同じ名前で出す
   const ta = curEditText();
   const off = !!capoGap(target, ta ? ta.value : s.text, s.acc);
@@ -1640,7 +1641,9 @@ function keyNoteHtml(s){
   return `<p class="sub" style="margin:7px 0 0">
       <b>${esc(sound||'—')}</b> で鳴る曲。カポ ${s.capo||0} なら押さえるのは <b>${esc(play||'—')}</b>。
       譜面は <b>${esc((written && name)||'—')}</b> で書いてあります。${off
-        ? ` <b style="color:#c0392b">食い違っています。</b>原曲キーを選び直すと、カポが合います。`
+        ? ` <b style="color:#c0392b">食い違っています。</b>${s === draft
+          ? 'カポは自動では決めません。保存したあと、編集で原曲キーを選び直すとカポが合います。'
+          : '原曲キーを選び直すと、カポが合います。'}`
         : ''}</p>`;
 }
 // 情報欄（ジャンル／BPM／キー／カポ／♯♭）。曲の編集と新規登録で共通
@@ -1809,7 +1812,8 @@ const HELP = {
   keycapo: ['キーとカポ', `
     <p><b>①原曲キー → ②カポ → ③譜面の音 の順に決まります。</b></p>
     <p>1. <b>原曲キー</b>…この曲がカポなしで何の音で鳴るかです。選ぶと、譜面のコードとの差から<b>カポが決まります</b>
-      （原曲 A♭ で譜面が G ならカポ1）。譜面のコードは動きません。</p>
+      （原曲 A♭ で譜面が G ならカポ1）。譜面のコードは動きません。<b>新規登録のときは、カポは 0 のまま</b>で、
+      自分で選びます（保存したあと編集で原曲キーを選び直すと、差からカポが決まります）。</p>
     <p>2. <b>カポ</b>…変えると、<b>譜面のコードをその押さえ方に書き換えます</b>。鳴る音は変わりません
       （F♯ の曲をカポ4にすると D の形。カポなしに戻すと F♯）。</p>
     <p>3. <b>譜面の音</b>…押すたびに、「カポを付けて押さえる形」（G C D G）と「カポなしの鳴る音」（A♭ D♭ E♭ A♭）の間で
@@ -1964,7 +1968,9 @@ function openEditKeyPick(){
     onclick="setEditKey('${k}')">${k}</button>`;
   const written = writtenKeyOf(s);
   popPick('原曲キーを選ぶ',
-    'カポを付けずに鳴っている音のキーです。選ぶと、譜面との差からカポが決まります。譜面のコードは動きません。',
+    curEdit() === draft
+      ? 'カポを付けずに鳴っている音のキーです。新規登録では、選んでもカポは 0 のままです。譜面のコードは動きません。'
+      : 'カポを付けずに鳴っている音のキーです。選ぶと、譜面との差からカポが決まります。譜面のコードは動きません。',
     `<div class="picker" style="gap:6px;margin-bottom:4px">
       <button class="pk sub${flat?'':' on'}"  onclick="setKeySpell('sharp')">♯ で表示</button>
       <button class="pk sub${flat?' on':''}" onclick="setKeySpell('flat')">♭ で表示</button>
@@ -2064,6 +2070,13 @@ function capoFromKeys(sound, written){
 function setEditKey(k){
   const s = curEdit(); if (!s) return;
   const ta = curEditText();
+  // 新規登録では、原曲キーを選んでもカポは動かさない（2026-12-22 三好さん。QA で、譜面のキーを
+  // 読み違えてカポ9になり、譜面と合わなくなったため）。カポは自分で選ぶ。保存したあと編集で選び直せば合う
+  if (s === draft){
+    s.key = k; s.keyEdited = true; s.keyGuessed = false;
+    if (!hasKey(s)){ s.capoBase = 'play'; s.capo = 0; s.textCapo = 0; }
+    closePop(); redrawKeyCard(); return;
+  }
   // 「鳴る音」で見せているときは、文字が前の原曲キーで書いてある。いったん押さえる形に戻してから選び直し、
   // 新しい原曲キーの鳴る音で見せ直す（戻さないと、前のキーの文字が残ってカポもずれる。2026-12-19 三好さんの報告）
   const back = !!ta && hasKey(s) && capoBaseOf(s) === 'sound' && !capoGap(soundKeyOf(s), ta.value, s.acc);
@@ -3046,7 +3059,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V261220-01';
+const APP_BUILD = 'V261222-01';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ

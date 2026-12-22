@@ -145,6 +145,12 @@ function check(group, name, pass, detail){
   for (const [t,k,n] of [['G  Am  Bm  C','G',0],['C  D  G  C  D  G  C','G',0],['G  A  D  G  A  D  G','F',3],['C  D7  G  C  Am  D7  G  C','C',0]]){
     await setup(t+'\nあさ',{key:'',capo:0}); await p.evaluate(k=>setEditKey(k), k); const s=await snap(); if (s.capo!==n) gs.push(t+' → カポ'+s.capo); }
   check('D','キーがあいまいな譜面でも、カポを読み違えない', !gs.length, gs.join(' / '));
+  // 新規登録では、原曲キーを選んでもカポは 0 のまま（2026-12-22 三好さん。QA で読み違えてカポ9になったため）
+  const nd=await p.evaluate(()=>{ cancelEdit&&cancelEdit(); editing=null;
+    draft={text:'D  G  A  D\nあさ',title:'',artist:'',key:'',capo:0,folder:'',capoBase:'play',transpose:0,keyEdited:false,keyGuessed:false};
+    go('new'); setEditKey('F'); const r={key:draft.key, capo:draft.capo, text:draft.text, note:document.getElementById('keyNote').innerText};
+    draft={text:'',title:'',artist:'',key:'',capo:0,folder:'',capoBase:'play',transpose:0,keyEdited:false,keyGuessed:false}; go('list'); return r; });
+  check('D','新規登録で原曲キーを選んでも、カポは0のまま・譜面も動かない', nd.key==='F' && nd.capo===0 && nd.text==='D  G  A  D\nあさ' && /カポは自動では決めません/.test(nd.note), JSON.stringify(nd));
   await setup(T_HARU,{key:'E♭',capo:1});
   const ez=await p.evaluate(()=>{ openEditCapoPick(); const r=[...document.querySelectorAll('#popGrid .pk')].map((x,i)=>x.classList.contains('easy')?i:-1).filter(i=>i>=0); closePop(); return r; });
   check('D','押さえやすい印は曲のコードで決まる（Em の形になるカポ8 に付き、カポ0＝E♭ には付かない）', ez.includes(8) && !ez.includes(0), ez.join(','));
