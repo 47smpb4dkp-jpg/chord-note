@@ -3080,8 +3080,10 @@ function initSync(){
       offlineState = '使わない';
     }
     firebase.auth().onAuthStateChanged(u=>{
+      if (isViewer){ fbUser = u; return; }   // 閲覧モードでは自分のデータを読みにいかない
+      // 人が変わっていたら、同期を始める前に曲の一覧を入れ替える
+      if (u && !switchAccount(u.uid)){ fbUser = null; stopSync(); showSwitchError(); return; }
       fbUser = u;
-      if (isViewer) return;          // 閲覧モードでは自分のデータを読みにいかない
       if (u) startSync(); else stopSync();
       renderSyncBar();
     });
@@ -3237,12 +3239,15 @@ function stopSync(){
   pushed = new Map();
   if (fbUnsub){ fbUnsub(); fbUnsub = null; }
   if (metaUnsub){ metaUnsub(); metaUnsub = null; }
+  clearTimeout(pushTimer); clearTimeout(metaTimer);   // 送る予定も止める。送り残しは次にログインしたとき上がる
   syncState = 'off';
 }
+// 送っている途中で、ログインしている人が変わっていないか
+function stillUser(uid){ return !!fbUser && fbUser.uid === uid; }
 
 async function pushAll(){
   if (!fb || !fbUser) return;
-  const batch = fb.batch();
+  const batch = fb.batch(), uid = fbUser.uid;
   songs.forEach(s=>{
     batch.set(songsCol().doc(s.id), forCloud(s), {merge:false});
   });
@@ -3250,10 +3255,11 @@ async function pushAll(){
   sent.forEach(([id, j])=>noteSent(id, j));
   try{
     await batch.commit();
+    if (!stillUser(uid)) return;
     pushed = new Map(sent);                         // 送ったあとに直した分まで「送信済み」にしない
     sent.forEach(([id, j])=>noteSynced(id, j));
     saveSynced();
-  }catch(e){ showSyncError(e, '初回アップロード'); }
+  }catch(e){ if (stillUser(uid)) showSyncError(e, '初回アップロード'); }
 }
 
 /* ---- 最後にクラウドとそろえた内容の覚え書き ----
@@ -3309,7 +3315,7 @@ function cloudMoved(id, j){
   return m !== synced.get(id) && !(mine && mine.has(m));
 }
 function saveSynced(){
-  if (isViewer) return;
+  if (isViewer || !storeIsMine()) return;
   try{
     if (!songsStored || !syncedUid){ localStorage.removeItem(SYNCED_KEY); return; }
     const m = {};
@@ -3319,6 +3325,7 @@ function saveSynced(){
 }
 // 曲の一覧を端末に保存する。書くところはここ1か所にまとめる
 function saveSongs(){
+  if (!storeIsMine()) return;
   try{ localStorage.setItem('cn_songs', JSON.stringify(songs)); songsStored = true; }
   catch(e){ songsStored = false; saveSynced(); }
 }
@@ -3327,6 +3334,126 @@ function keepTheirs(mine, r){
   const gid = groupKey(mine);
   songs.push({...r, id:'v' + Date.now() + Math.random().toString(36).slice(2, 6),
     vgroup:gid, vname:uniqueVersionName(gid, 'ほかの端末の内容')});
+}
+
+/* ---- 同じ端末で、ログインする人が変わったとき ----
+   曲の一覧は端末に1つしか無く、だれのものかを覚えていなかった。そのため別の人がログインすると、
+   前の人の曲を「まだ上げていない曲」とみなして、次の人のクラウドに上げていた（2026-12-25 に直した）。
+   持ち主を cn_owner に覚え、人が変わったら前の人の分を cn_box_<その人> にしまって、次の人の分を出す。
+   前の人の分は消さない。まだ上げていない直しが残っていることがあるため。
+   ログアウトしただけなら何もしない（これまで通り譜面を見られる）。
+   **人ごとに分けるものを端末に置くときは、BOX_KEYS にも足すこと。** */
+const OWNER_KEY = 'cn_owner', BOX_PRE = 'cn_box_';
+const BOX_KEYS = ['cn_songs', 'cn_meta', 'cn_playlist', 'cn_plays', 'cn_synced', 'cn_drivepushed'];
+let ownerUid = '';            // いま画面に出している曲の持ち主。一度もログインしていなければ空
+let accountTurn = 0;          // 人が変わるたびに1つ増える。途中の仕事が、変わったことに気づくため
+
+function storedOwner(){ try{ return localStorage.getItem(OWNER_KEY) || ''; }catch(e){ return ''; } }
+// ほかのタブが先に人を切り替えたあと、このタブが前の人の内容を書き戻すのを防ぐ
+function storeIsMine(){ const o = storedOwner(); return !o || !ownerUid || o === ownerUid; }
+
+// 端末に置いてある曲・セットリスト・マイコードを読む。開いた直後と、人が変わったときに使う
+function loadLocal(){
+  songs = SAMPLES.map(s=>({...s, transpose:0})); playlists = []; myChords = [];
+  try{
+    const saved = localStorage.getItem('cn_songs');
+    if (saved){ const p = JSON.parse(saved); if (Array.isArray(p)&&p.length) songs = p; }
+  }catch(e){}
+  const untouched = new Set(loadSynced(songs));
+  // 持ち主を覚える前の版から上がってきたときは、最後に同期した人を持ち主とみなす
+  ownerUid = storedOwner() || syncedUid;
+  migrateSongs();
+  songs.forEach(x=>{ if (untouched.has(x.id)) clean.set(x.id, markOf(snapOf(x))); });
+  try{
+    const m = JSON.parse(localStorage.getItem('cn_meta') || '{}');
+    if (Array.isArray(m.playlists)) playlists = m.playlists;
+    if (Array.isArray(m.myChords))  myChords  = m.myChords;
+    // 以前の「1つだけのリスト」を引き継ぐ
+    const oldPl = JSON.parse(localStorage.getItem('cn_playlist') || 'null');
+    if (!playlists.length && Array.isArray(oldPl) && oldPl.length)
+      playlists = [{id:'pl1', name:'セットリスト', songs:oldPl}];
+  }catch(e){}
+}
+
+// 端末の置き場を from から to へ入れ替える。しまえなければ元のままにして false を返す
+function swapBoxes(from, to){
+  const put = o => BOX_KEYS.forEach(k=>{
+    if (o[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, o[k]); });
+  const cur = {};
+  try{
+    BOX_KEYS.forEach(k=>{ const v = localStorage.getItem(k); if (v != null) cur[k] = v; });
+    localStorage.setItem(BOX_PRE + from, JSON.stringify(cur));
+  }catch(e){ return false; }                       // まだ何も消していない
+  try{
+    const next = JSON.parse(localStorage.getItem(BOX_PRE + to) || '{}') || {};
+    BOX_KEYS.forEach(k=>localStorage.removeItem(k));
+    put(next);
+    localStorage.setItem(OWNER_KEY, to);
+  }catch(e){
+    // 元に戻せたときだけ、しまった控えを捨てる
+    try{
+      BOX_KEYS.forEach(k=>localStorage.removeItem(k));
+      put(cur); localStorage.setItem(OWNER_KEY, from); localStorage.removeItem(BOX_PRE + from);
+    }catch(e2){}
+    return false;
+  }
+  try{ localStorage.removeItem(BOX_PRE + to); }catch(e){}
+  return true;
+}
+
+// uid の人の曲を画面に出せる状態にする。同じ人なら何もしない。切り替えられなければ false
+function switchAccount(uid){
+  if (isViewer || !uid) return true;
+  const from = storedOwner() || ownerUid;
+  if (!from || (from === uid && (!ownerUid || ownerUid === uid))){
+    ownerUid = uid;                                // 持ち主のいない曲は、最初にログインした人のものにする
+    try{ if (storedOwner() !== uid) localStorage.setItem(OWNER_KEY, uid); }catch(e){}
+    return true;
+  }
+  if (from !== uid){
+    if (from === ownerUid && !songsStored) saveSongs();
+    if (!songsStored || !swapBoxes(from, uid)) return false;
+  }
+  accountTurn++;
+  stopSync();
+  fbUser = null;                                   // 新しい人の知らせが届くまでは、だれの分も送らない
+  clearTimeout(shareRefreshTimer); clearTimeout(driveTimer);
+  pushed = new Map(); synced = new Map(); clean = new Map();
+  sentMarks = new Map(); recovering = new Set();
+  syncedUid = ''; pendingWrites = 0; songsStored = true; lastSharePayload = '';
+  syncError = ''; quotaFull = false; quotaNote = '';
+  loadLocal(); seedPlays(); applyPlays();
+  // ドライブの鍵は前の人のもの。使い続けると、次の人の曲を前の人のドライブに置いてしまう
+  rememberDriveToken(null);
+  driveState = 'off'; driveError = ''; driveRootId = null; driveLastNote = ''; driveLastAt = 0;
+  drivePushed = loadDrivePushed();
+  // 前の人の曲を開いたままにしない
+  openList = null; listEdit = false; selectMode = false; selected.clear(); folderFilter = null;
+  navIds = []; navName = ''; listOrder = []; plOrder = []; pendingDeletePl = null; _pendingAdd = [];
+  editSnap = null;
+  closePop();
+  go('list');
+  alertShare('ログインした人が変わったので、曲の一覧を入れ替えました。前の人の曲は、この端末にしまってあります');
+  return true;
+}
+function showSwitchError(){
+  quotaFull = true;
+  syncError = 'アカウントの切り替え / 前の人の曲をしまう空きがありません。空きを作ってから開き直してください';
+  syncState = 'error';
+  renderSyncBar();
+}
+// しまってある、ほかの人の曲の ID。音源の後始末で「いらない」と数えないために使う
+function boxedSongIds(){
+  const out = new Set();
+  try{
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if (!k.startsWith(BOX_PRE)) continue;
+      const o = JSON.parse(localStorage.getItem(k) || '{}');
+      JSON.parse(o.cn_songs || '[]').forEach(x=>out.add(x.id));
+    }
+  }catch(e){}
+  return out;
 }
 
 let pendingWrites = 0;    // まだ送りきれていない曲の数。詰まっていれば帯に出す
@@ -3372,6 +3499,8 @@ function schedulePush(delay){
   if (!fb || !fbUser) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async ()=>{
+    if (!fbUser) return;
+    const uid = fbUser.uid, col = songsCol();        // 途中で人が変わっても、送り先が変わらないようにする
     try{
       const nowIds = new Set(songs.map(x=>x.id));
       const writes = [];
@@ -3392,15 +3521,17 @@ function schedulePush(delay){
       for (let i = 0; i < ops.length; i += 50){
         const b = fb.batch();
         ops.slice(i, i + 50).forEach(o=>{
-          if (o.t === 'd') b.delete(songsCol().doc(o.id));
-          else b.set(songsCol().doc(o.id), JSON.parse(o.json), {merge:false});
+          if (o.t === 'd') b.delete(col.doc(o.id));
+          else b.set(col.doc(o.id), JSON.parse(o.json), {merge:false});
         });
         await b.commit();
+        if (!stillUser(uid)) return;                 // 残りは、その人が次にログインしたとき上がる
       }
       writes.forEach(w=>{ pushed.set(w.id, w.json); noteSynced(w.id, w.json); recovering.delete(w.id); });
       deletes.forEach(id=>{ pushed.delete(id); synced.delete(id); });
       saveSynced();
     }catch(e){
+      if (!stillUser(uid)) return;
       showSyncError(e, '書き込み');
       if (isQuotaError(e)) reportQuota();
     }
@@ -3675,6 +3806,7 @@ function loadDrivePushed(){
   }catch(e){ return new Map(); }
 }
 function saveDrivePushed(){
+  if (!storeIsMine()) return;
   try{
     localStorage.setItem('cn_drivepushed', JSON.stringify(Object.fromEntries(drivePushed)));
   }catch(e){}
@@ -3686,12 +3818,16 @@ function driveWanted(){
 function rememberDriveToken(t){
   driveToken = t || null;
   try{
-    if (t) sessionStorage.setItem('cn_drive_tok', t);
-    else sessionStorage.removeItem('cn_drive_tok');
+    if (t){ sessionStorage.setItem('cn_drive_tok', t); sessionStorage.setItem('cn_drive_uid', ownerUid); }
+    else { sessionStorage.removeItem('cn_drive_tok'); sessionStorage.removeItem('cn_drive_uid'); }
   }catch(e){}
 }
 function restoreDriveToken(){
-  try{ driveToken = sessionStorage.getItem('cn_drive_tok') || null; }catch(e){ driveToken = null; }
+  try{
+    driveToken = sessionStorage.getItem('cn_drive_tok') || null;
+    const who = sessionStorage.getItem('cn_drive_uid') || '';
+    if (driveToken && who && ownerUid && who !== ownerUid) rememberDriveToken(null);   // 別の人の鍵
+  }catch(e){ driveToken = null; }
   if (driveToken && driveWanted()) driveState = 'on';
 }
 
@@ -3704,6 +3840,10 @@ async function connectDrive(){
     const res = await firebase.auth().signInWithPopup(provider);
     const tok = res && res.credential && res.credential.accessToken;
     if (!tok) throw new Error('鍵を受け取れませんでした');
+    // ここで別の人を選ぶと、アプリのログインもその人に変わる。先に曲を入れ替えてからつなぐ
+    if (res.user && !switchAccount(res.user.uid)){
+      showSwitchError(); throw new Error('前の人の曲をしまう空きがありません');
+    }
     rememberDriveToken(tok);
     try{ localStorage.setItem('cn_drive', 'on'); }catch(e){}
     driveState = 'on'; driveError = '';
@@ -3818,6 +3958,7 @@ async function driveParentsOf(id, known){
 // 1曲を書き出す。名前やジャンルが変わっていれば、作り直さずに動かす。
 // 名前・目印・移動・本文を1回のやり取りでまとめて直す
 async function drivePutSong(s, parentId){
+  const turn = accountTurn;
   const name = exportFileName(s) + '.md';
   const body = songToMd(s);
   const found = await driveFindSong(s, parentId);
@@ -3850,6 +3991,7 @@ async function drivePutSong(s, parentId){
     JSON.stringify(meta) + '\r\n' +
     '--' + boundary + '\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n' +
     body + '\r\n--' + boundary + '--';
+  if (turn !== accountTurn) throw new Error('EXPIRED');   // 途中で人が変わった
   await driveFetch(url, {
     method,
     headers: {'Content-Type': 'multipart/related; boundary=' + boundary},
@@ -3891,6 +4033,8 @@ const DRIVE_OLD = '_ふるい';
 //  ・アプリから消した曲のファイル → ゴミ箱へ
 //  ・どの曲にもひも付かない置き去り → 「_ふるい」へ移す（消さずに残す）
 async function driveTidy(){
+  // 途中で人が変わったら止める。続けると、次の人のファイルを「曲が無い」とみなしてゴミ箱へ入れてしまう
+  const turn = accountTurn, same = ()=>{ if (turn !== accountTurn) throw new Error('EXPIRED'); };
   let token = '', moved = 0;
   const alive = new Set(songs.map(x=>x.id));
   do {
@@ -3901,6 +4045,7 @@ async function driveTidy(){
     for (const f of (r.files || [])){
       const id = f.appProperties && f.appProperties[CN_TAG];
       if (!id || alive.has(id)) continue;
+      same();
       await driveFetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?fields=id', {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
@@ -3934,9 +4079,11 @@ async function driveTidy(){
     } while (t);
   }
   let parked = 0;
+  same();
   if (stray.length){
     const bin = await driveFolder(DRIVE_OLD, root);
     for (const f of stray){
+      same();
       try{
         await driveFetch('https://www.googleapis.com/drive/v3/files/' + f.id +
           '?fields=id&addParents=' + bin + '&removeParents=' + f.from,
@@ -3962,6 +4109,7 @@ async function runDriveBackup(all){
   driveLastNote = '';
   driveProg = {i:0, n:0};
   let done = 0, failed = 0;
+  const turn = accountTurn;
   const tally = {new:0, moved:0, renamed:0, updated:0};
   try{
     const root = await driveFindRoot();
@@ -3970,6 +4118,7 @@ async function runDriveBackup(all){
       : songs.filter(x=>drivePushed.get(x.id) !== driveSnap(x)).length};
     drawDrive();
     for (const s of songs){
+      if (turn !== accountTurn) throw new Error('EXPIRED');
       const snap = driveSnap(s);
       if (!all && drivePushed.get(s.id) === snap) continue;
       driveProg.i++;
@@ -3978,6 +4127,7 @@ async function runDriveBackup(all){
       if (!folders[g]) folders[g] = await driveFolder(safeName(g), root);
       try{
         const did = await drivePutSong(s, folders[g]);
+        if (turn !== accountTurn) throw new Error('EXPIRED');
         if (tally[did] != null) tally[did]++;
         drivePushed.set(s.id, snap);
         done++;
@@ -3987,6 +4137,7 @@ async function runDriveBackup(all){
         failed++;
       }
     }
+    if (turn !== accountTurn) throw new Error('EXPIRED');
     let tidy = {trashed:0, parked:0};
     if (all){ try{ tidy = await driveTidy(); }catch(e){} }
     driveError = failed ? failed + ' 曲を書き出せませんでした（' + lastDriveErr + '）' : '';
@@ -4001,10 +4152,15 @@ async function runDriveBackup(all){
     ].filter(Boolean);
     driveLastNote = notes.length ? notes.join(' / ') : '変えるところはありませんでした';
   }catch(e){
-    if ((e && e.message) !== 'EXPIRED'){
+    if ((e && e.message) !== 'EXPIRED' && turn === accountTurn){
       driveState = 'error';
       driveError = (e && e.message) || String(e);
     }
+  }
+  if (turn !== accountTurn){                       // 人が変わった。前の人の結果は残さない
+    driveBusy = false; driveProg = {i:0, n:0}; driveLastNote = '';
+    drawDrive();
+    return {done, failed, note:'', error:'途中でログインする人が変わったので止めました'};
   }
   // 消えた曲のぶんは覚えておく必要がないので落とす
   const alive = new Set(songs.map(x=>x.id));
@@ -4180,26 +4336,10 @@ function compareTitle(a, b){
 let batch = [];        // 一括読み込みの候補
 let batchEdit = null;  // 一括の中で編集している番号
 
-try{
-  const saved = localStorage.getItem('cn_songs');
-  if (saved){ const p = JSON.parse(saved); if (Array.isArray(p)&&p.length) songs = p; }
-}catch(e){}
-const untouched = new Set(loadSynced(songs));
-migrateSongs();
-songs.forEach(x=>{ if (untouched.has(x.id)) clean.set(x.id, markOf(snapOf(x))); });
-
-try{
-  const m = JSON.parse(localStorage.getItem('cn_meta') || '{}');
-  if (Array.isArray(m.playlists)) playlists = m.playlists;
-  if (Array.isArray(m.myChords))  myChords  = m.myChords;
-  // 以前の「1つだけのリスト」を引き継ぐ
-  const oldPl = JSON.parse(localStorage.getItem('cn_playlist') || 'null');
-  if (!playlists.length && Array.isArray(oldPl) && oldPl.length)
-    playlists = [{id:'pl1', name:'セットリスト', songs:oldPl}];
-}catch(e){}
+loadLocal();
 
 function persistMeta(){
-  if (isViewer) return;
+  if (isViewer || !storeIsMine()) return;
   try{ localStorage.setItem('cn_meta', JSON.stringify({playlists, myChords})); }catch(e){}
   pushMeta();
   refreshAllShares();
@@ -4209,6 +4349,7 @@ function pushMeta(){
   if (!fb || !fbUser || isViewer) return;
   clearTimeout(metaTimer);
   metaTimer = setTimeout(async ()=>{
+    if (!fbUser) return;
     try{
       await fb.collection('users').doc(fbUser.uid).collection('meta').doc('app')
         .set({playlists, myChords}, {merge:false});
@@ -4226,7 +4367,7 @@ function startMetaSync(){
       if (!v) { if (playlists.length || myChords.length) pushMeta(); return; }
       if (Array.isArray(v.playlists)) playlists = v.playlists;
       if (Array.isArray(v.myChords))  myChords  = v.myChords;
-      try{ localStorage.setItem('cn_meta', JSON.stringify({playlists, myChords})); }catch(e){}
+      if (storeIsMine()) try{ localStorage.setItem('cn_meta', JSON.stringify({playlists, myChords})); }catch(e){}
       if (tab === 'pl' || tab === 'ch') render();
     }, ()=>{});
 }
@@ -4268,7 +4409,7 @@ function loadPlays(){
        return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
   catch(e){ return {}; }
 }
-function savePlays(o){ try{ localStorage.setItem(PLAYS_KEY, JSON.stringify(o)); }catch(e){} }
+function savePlays(o){ if (storeIsMine()) try{ localStorage.setItem(PLAYS_KEY, JSON.stringify(o)); }catch(e){} }
 // 1曲ぶんだけ足して書く
 function savePlay(id, n, t){
   if (isViewer || !id) return;
@@ -6264,7 +6405,7 @@ function saveAsVersion(){
 // クラウド側の曲を少しずつ消す。1回に送る数を抑え、失敗した分は入れ直して3回まで試す
 async function deleteRemote(ids, onProgress){
   if (!fb || !fbUser || !ids.length) return {done:0, left:0, error:null};
-  const CHUNK = 80;
+  const CHUNK = 80, uid = fbUser.uid, col = songsCol();
   let done = 0, error = null;
   let rest = [...new Set(ids)];
   const total = rest.length;
@@ -6272,12 +6413,13 @@ async function deleteRemote(ids, onProgress){
     const failed = [];
     for (let i = 0; i < rest.length; i += CHUNK){
       const part = rest.slice(i, i + CHUNK);
+      if (!stillUser(uid)) return {done, left: total - done, error: new Error('途中でログインする人が変わりました')};
       try{
         const b = fb.batch();
-        part.forEach(id=>b.delete(songsCol().doc(id)));
+        part.forEach(id=>b.delete(col.doc(id)));
         await b.commit();
         done += part.length;
-        part.forEach(id=>pushed.delete(id));
+        if (stillUser(uid)) part.forEach(id=>pushed.delete(id));
         if (onProgress) onProgress(done, total);
       }catch(e){ error = e; failed.push(...part); }
     }
@@ -6452,6 +6594,9 @@ async function doResetAll(){
 
   syncPaused = true;
   let left = 0, err = null;
+  // 消している途中でログインする人が変わったら止める。次の人の曲まで消さないため
+  const turn = accountTurn, who = fbUser ? fbUser.uid : '';
+  const same = ()=>turn === accountTurn && (fbUser ? fbUser.uid : '') === who;
   try{
     // 手元に無くてもクラウドに残っている分まで拾う
     let ids = songs.map(x=>x.id);
@@ -6461,6 +6606,7 @@ async function doResetAll(){
         ids = [...new Set([...ids, ...snap.docs.map(d=>d.id)])];
       }catch(e){}
     }
+    if (!same()){ closePop(); alertShare('ログインの状態が変わったので、消すのをやめました'); return; }
     songs = []; playlists = []; openList = null;
     selectMode = false; selected.clear();
     editing = null; openSong = null; folderFilter = null;
@@ -6480,10 +6626,10 @@ async function doResetAll(){
       left = r.left;
       // 本当に空になったか、サーバーに聞いて確かめる
       resetProgress('確かめています…');
-      let n = await remoteCount();
-      if (n > 0){
+      let n = same() ? await remoteCount() : -1;
+      if (n > 0 && same()){
         const snap = await songsCol().get({source:'server'}).catch(()=>null);
-        if (snap){
+        if (snap && same()){
           const r2 = await deleteRemote(snap.docs.map(d=>d.id),
             (d,t)=>resetProgress(`残りを消しています… ${d} / ${t}`));
           err = r2.error || err;
@@ -7397,10 +7543,13 @@ async function drawStorage(){
     return;
   }
   const total = list.reduce((a,x)=>a+x.size, 0);
+  const boxed = boxedSongIds();
   const rows = list.map(x=>{
     const song = songs.find(y=>y.id === x.id);
-    return {id:x.id, size:x.size, title: song ? song.title : '（消した曲の音源）',
-            vname: song ? (song.vname||'') : '', orphan: !song};
+    const other = !song && boxed.has(x.id);       // 同じ端末を使う、別の人の曲の音源
+    return {id:x.id, size:x.size, other,
+            title: song ? song.title : other ? '（別のアカウントの曲の音源）' : '（消した曲の音源）',
+            vname: song ? (song.vname||'') : '', orphan: !song && !other};
   }).sort((a,b)=>b.size-a.size);
   const orphans = rows.filter(r=>r.orphan);
   const bar = info && info.quota
@@ -7414,7 +7563,7 @@ async function drawStorage(){
           <button class="nm" style="cursor:default">${esc(r.title)}${
             r.vname?`<i class="verbadge">${esc(r.vname)}</i>`:''}
             <div class="ar">${mb(r.size)}${r.orphan?' · 曲はもうありません':''}</div></button>
-          <button class="mini danger" onclick="dropAudio('${r.id}')">外す</button></div>`).join('') + `</div>
+          ${r.other ? '' : `<button class="mini danger" onclick="dropAudio('${r.id}')">外す</button>`}</div>`).join('') + `</div>
         <div class="btnrow" style="margin-top:10px">
           ${orphans.length?`<button class="ghost" onclick="dropAudioAll(true)">いらない音源だけ外す（${orphans.length}件）</button>`:''}
           <button class="ghost danger" onclick="dropAudioAll(false)">音源をぜんぶ外す</button></div>`
@@ -7449,10 +7598,11 @@ async function dropAudio(id){
   alertShare('音源を外しました');
 }
 async function dropAudioAll(orphanOnly){
-  const list = await audioList();
+  const list = await audioList(), boxed = boxedSongIds();
   let n = 0;
   for (const a of list){
     const s = songs.find(x=>x.id===a.id);
+    if (!s && boxed.has(a.id)) continue;           // 別の人の曲の音源には触らない
     if (orphanOnly && s) continue;
     await delAudio(a.id);
     if (s && s.hasAudio) s.hasAudio = false;
