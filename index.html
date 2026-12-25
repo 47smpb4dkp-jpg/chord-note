@@ -3163,26 +3163,41 @@ function startSync(){
   if (!fb || !fbUser) return;
   syncState = 'connecting';
   renderSyncBar();
+  useSyncedOf(fbUser.uid);
   startMetaSync();
   if (fbUnsub) fbUnsub();
   fbUnsub = songsCol().onSnapshot(snap=>{
     if (syncPaused) return;                       // まとめ消しの途中は受け取らない
+    // 圏外で、端末の控えが空のとき。クラウドが空なのではないので、手元の曲を全部送ってはいけない
+    if (!snap.docs.length && snap.metadata && snap.metadata.fromCache && synced.size) return;
 
     // 以前は「自分の送信待ちがあるうちは、届いたものをまるごと無視」していた。
     // 1曲でも送れずに詰まると、ほかの端末で作った曲がいつまでも降りてこなくなるため、
     // 曲ごとに「送信待ちは手元を残す／それ以外は届いたものを採る」と分ける
     const keep = new Map(songs.map(x=>[x.id, x]));
-    const next = [];
-    let waiting = 0;
+    const next = [], extra = [];
+    const mark = new Map();                       // id -> クラウドに今ある内容
+    let waiting = 0, resend = false;
     snap.docs.forEach(d=>{
       const mine = keep.get(d.id);
-      // 送信待ち、または「送った内容と手元が食い違う＝まだ送っていない直しがある」曲
-      const dirty = mine && pushed.has(d.id) && pushed.get(d.id) !== snapOf(mine);
-      if (d.metadata.hasPendingWrites || dirty){
-        waiting++;
-        if (mine){ next.push(mine); return; }     // 手元のほうが新しい
-      }
       const r = {...d.data(), id: d.id};
+      const theirs = snapOf(r), ours = mine ? snapOf(mine) : '';
+      if (d.metadata.hasPendingWrites){
+        waiting++;
+        noteSent(d.id, theirs);
+        if (mine){ next.push(mine); return; }     // 手元のほうが新しい
+      } else mark.set(d.id, theirs);
+      // まだ送っていない直しがある曲。
+      // 開いてから直した分は pushed と、前に開いたとき（圏外など）に直した分は synced と比べて見つける
+      const offline = mine && !pushed.has(d.id) && editedSinceSync(d.id, ours);
+      const dirty = mine && ours !== theirs && (pushed.has(d.id) ? pushed.get(d.id) !== ours : offline);
+      if (dirty){
+        waiting++;
+        if (offline){ resend = true; recovering.add(d.id); }
+        // 圏外で直しているあいだに、ほかの端末でも直されていた。どちらも消さず、別バージョンとして残す
+        if (recovering.has(d.id) && cloudMoved(d.id, theirs)) extra.push([mine, r]);
+        next.push(mine); return;                  // 手元のほうが新しい
+      }
       if (mine){
         // 端末だけで持っている項目（開いた回数・音源の有無）は残す
         LOCAL_ONLY.forEach(k=>{ if (mine[k] !== undefined) r[k] = mine[k]; });
@@ -3191,7 +3206,11 @@ function startSync(){
     });
     // まだ一度も上げていない曲は、届いた一覧に入っていなくても手元に残す
     const seen = new Set(snap.docs.map(d=>d.id));
-    songs.forEach(x=>{ if (!seen.has(x.id) && !pushed.has(x.id)) next.push(x); });
+    songs.forEach(x=>{
+      if (seen.has(x.id) || pushed.has(x.id)) return;
+      next.push(x);
+      if (!synced.has(x.id)) resend = true;        // 圏外で作った曲。次の操作を待たずに上げる
+    });
 
     pendingWrites = waiting;
     if (!snap.docs.length && songs.length){
@@ -3199,16 +3218,15 @@ function startSync(){
     } else {
       songs = next;
       applyPlays();      // 開いた回数は端末の置き場から書き戻す（入れ替わりで消さない）
-      // 送れた曲だけ「送信済み」に数える（詰まっている曲は送り直しの対象に残す）
-      const mark = new Map();
-      snap.docs.forEach(d=>{
-        if (d.metadata.hasPendingWrites) return;
-        const x = songs.find(y=>y.id === d.id);
-        if (x) mark.set(d.id, snapOf(x));
-      });
+      extra.forEach(([mine, r])=>keepTheirs(mine, r));
+      // クラウドに今ある内容を「送信済み」に数える。
+      // 手元の内容で数えると、送る前の直しまで送ったことになり、上がらないまま消える
       pushed = mark;
-      if (migrateSongs()) schedulePush();
-      try{ localStorage.setItem('cn_songs', JSON.stringify(songs)); }catch(e){}
+      if (migrateSongs() || resend || extra.length) schedulePush(snap.metadata && snap.metadata.fromCache ? 6000 : 900);
+      saveSongs();
+      mark.forEach((j, id)=>noteSynced(id, j));
+      saveSynced();
+      if (extra.length) alertShare(`${extra.length}曲は、ほかの端末でも直されていました。別バージョンとして両方残しています`);
     }
     syncState = 'on';
     renderSyncBar();
@@ -3228,7 +3246,87 @@ async function pushAll(){
   songs.forEach(s=>{
     batch.set(songsCol().doc(s.id), forCloud(s), {merge:false});
   });
-  try{ await batch.commit(); markPushed(songs); }catch(e){ showSyncError(e, '初回アップロード'); }
+  const sent = songs.map(s=>[s.id, snapOf(s)]);
+  sent.forEach(([id, j])=>noteSent(id, j));
+  try{
+    await batch.commit();
+    pushed = new Map(sent);                         // 送ったあとに直した分まで「送信済み」にしない
+    sent.forEach(([id, j])=>noteSynced(id, j));
+    saveSynced();
+  }catch(e){ showSyncError(e, '初回アップロード'); }
+}
+
+/* ---- 最後にクラウドとそろえた内容の覚え書き ----
+   pushed は画面を開いている間しか覚えていない。そのため、圏外で直してから開き直すと
+   「直した」ことが分からず、クラウドの古い内容で上書きしていた（2026-12-25 に直した）。
+   曲ごとの目印（内容を短い文字にしたもの）を端末に残し、開き直しても見分けられるようにする。
+   目印は「曲の一覧を端末に保存できたとき」だけ残す。一覧が古いまま目印だけ新しいと、
+   古い手元を「直した」と取り違えて、新しいクラウドを消してしまうため */
+const SYNCED_KEY = 'cn_synced';
+let synced = new Map();       // id -> 最後にそろえたときの、クラウドの内容の目印
+let clean = new Map();        // id -> そのときの手元の内容の目印（開いたときの自動の直しのぶんだけ、上とずれる）
+let syncedUid = '';
+let sentMarks = new Map();    // id -> この端末から送った（送りかけの）内容の目印
+let recovering = new Set();   // 圏外で直した分を、いま送り直している曲
+let songsStored = true;       // 曲の一覧を端末に保存できているか
+
+function markOf(j){
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < j.length; i++){
+    const c = j.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+// 開いた直後、自動の直し（migrateSongs）の前に読む。戻り値は「前にそろえてから直していない曲」
+function loadSynced(list){
+  try{
+    const o = JSON.parse(localStorage.getItem(SYNCED_KEY) || 'null');
+    if (o && o.uid && o.m){ syncedUid = o.uid; synced = new Map(Object.entries(o.m)); }
+  }catch(e){}
+  return list.filter(x=>x && synced.has(x.id) && synced.get(x.id) === markOf(snapOf(x))).map(x=>x.id);
+}
+function useSyncedOf(uid){
+  if (syncedUid === uid) return;
+  synced = new Map(); clean = new Map(); sentMarks = new Map(); recovering = new Set();
+  syncedUid = uid;
+}
+function editedSinceSync(id, j){
+  if (!synced.has(id)) return false;
+  const m = markOf(j);
+  return m !== synced.get(id) && m !== clean.get(id);
+}
+function noteSynced(id, j){ const m = markOf(j); synced.set(id, m); clean.set(id, m); }
+function noteSent(id, j){
+  if (!sentMarks.has(id)) sentMarks.set(id, new Set());
+  sentMarks.get(id).add(markOf(j));
+}
+// クラウドの内容が、最後にそろえたときから変わったか（自分が送った分は数えない）
+function cloudMoved(id, j){
+  const m = markOf(j), mine = sentMarks.get(id);
+  return m !== synced.get(id) && !(mine && mine.has(m));
+}
+function saveSynced(){
+  if (isViewer) return;
+  try{
+    if (!songsStored || !syncedUid){ localStorage.removeItem(SYNCED_KEY); return; }
+    const m = {};
+    songs.forEach(x=>{ if (synced.has(x.id)) m[x.id] = synced.get(x.id); });
+    localStorage.setItem(SYNCED_KEY, JSON.stringify({uid:syncedUid, m}));
+  }catch(e){ try{ localStorage.removeItem(SYNCED_KEY); }catch(e2){} }
+}
+// 曲の一覧を端末に保存する。書くところはここ1か所にまとめる
+function saveSongs(){
+  try{ localStorage.setItem('cn_songs', JSON.stringify(songs)); songsStored = true; }
+  catch(e){ songsStored = false; saveSynced(); }
+}
+// ほかの端末の内容を、同じ曲の別バージョンとして足す
+function keepTheirs(mine, r){
+  const gid = groupKey(mine);
+  songs.push({...r, id:'v' + Date.now() + Math.random().toString(36).slice(2, 6),
+    vgroup:gid, vname:uniqueVersionName(gid, 'ほかの端末の内容')});
 }
 
 let pendingWrites = 0;    // まだ送りきれていない曲の数。詰まっていれば帯に出す
@@ -3258,12 +3356,19 @@ function forCloud(s){
   }
   return out;
 }
-function snapOf(s){ return JSON.stringify(forCloud(s)); }
-function markPushed(list){
-  pushed = new Map(list.map(s=>[s.id, snapOf(s)]));
+// 項目の並び順をそろえてから文字にする（クラウドから戻ると並びが変わり、同じ内容でも違って見えるため）
+function sortKeys(v){
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === 'object' && !(v instanceof Date)){
+    const o = {};
+    Object.keys(v).sort().forEach(k=>{ o[k] = sortKeys(v[k]); });
+    return o;
+  }
+  return v;
 }
+function snapOf(s){ return JSON.stringify(sortKeys(forCloud(s))); }
 
-function schedulePush(){
+function schedulePush(delay){
   if (!fb || !fbUser) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(async ()=>{
@@ -3272,28 +3377,34 @@ function schedulePush(){
       const writes = [];
       songs.forEach(s=>{
         const j = snapOf(s);
-        if (pushed.get(s.id) !== j) writes.push({id:s.id, json:j, song:s});
+        if (pushed.get(s.id) === j) return;
+        // クラウドの一覧がまだ届いていない曲は、前にそろえてから直した分だけ送る。
+        // 直していない古い手元を送ると、ほかの端末で直した内容を消してしまう
+        if (!pushed.has(s.id) && synced.has(s.id) && !editedSinceSync(s.id, j)) return;
+        writes.push({id:s.id, json:j, song:s});
       });
       const deletes = [...pushed.keys()].filter(id=>!nowIds.has(id));
       if (!writes.length && !deletes.length) return;
 
       // 1回のまとめ書きを小さくする（端末のバックアップが一度に膨らまないように）
       const ops = [...writes.map(w=>({t:'w', ...w})), ...deletes.map(id=>({t:'d', id}))];
+      writes.forEach(w=>noteSent(w.id, w.json));
       for (let i = 0; i < ops.length; i += 50){
         const b = fb.batch();
         ops.slice(i, i + 50).forEach(o=>{
           if (o.t === 'd') b.delete(songsCol().doc(o.id));
-          else b.set(songsCol().doc(o.song.id), forCloud(o.song), {merge:false});
+          else b.set(songsCol().doc(o.id), JSON.parse(o.json), {merge:false});
         });
         await b.commit();
       }
-      writes.forEach(w=>pushed.set(w.id, w.json));
-      deletes.forEach(id=>pushed.delete(id));
+      writes.forEach(w=>{ pushed.set(w.id, w.json); noteSynced(w.id, w.json); recovering.delete(w.id); });
+      deletes.forEach(id=>{ pushed.delete(id); synced.delete(id); });
+      saveSynced();
     }catch(e){
       showSyncError(e, '書き込み');
       if (isQuotaError(e)) reportQuota();
     }
-  }, 900);
+  }, delay || 900);
 }
 
 // 容量で失敗したとき、何がどれだけ場所を取っているかを調べて出す
@@ -4073,7 +4184,9 @@ try{
   const saved = localStorage.getItem('cn_songs');
   if (saved){ const p = JSON.parse(saved); if (Array.isArray(p)&&p.length) songs = p; }
 }catch(e){}
+const untouched = new Set(loadSynced(songs));
 migrateSongs();
+songs.forEach(x=>{ if (untouched.has(x.id)) clean.set(x.id, markOf(snapOf(x))); });
 
 try{
   const m = JSON.parse(localStorage.getItem('cn_meta') || '{}');
@@ -4217,7 +4330,7 @@ function playsOf(s){
 
 function persist(){
   if (isViewer) return;              // 閲覧中は相手の端末に何も残さない
-  try{ localStorage.setItem('cn_songs', JSON.stringify(songs)); }catch(e){}
+  saveSongs();
   schedulePush();
   scheduleShareRefresh();
   scheduleDriveBackup(false);
@@ -4225,7 +4338,7 @@ function persist(){
 // 開いた回数など、譜面の中身に関係ない保存。共有の貼り直しはしない
 function persistCount(){
   if (isViewer) return;
-  try{ localStorage.setItem('cn_songs', JSON.stringify(songs)); }catch(e){}
+  saveSongs();
   schedulePush();
 }
 
@@ -6353,8 +6466,10 @@ async function doResetAll(){
     editing = null; openSong = null; folderFilter = null;
     navIds = []; listOrder = []; plOrder = [];
     pushed = new Map();                 // 二重に消しにいかないようにする
+    synced = new Map(); clean = new Map(); recovering = new Set();
     ids.forEach(id=>delAudio(id));
     try{ localStorage.removeItem('cn_songs'); localStorage.removeItem('cn_playlist');
+          localStorage.removeItem(SYNCED_KEY);
           localStorage.removeItem(PLAYS_KEY); }catch(e){}
     persistMeta();
 

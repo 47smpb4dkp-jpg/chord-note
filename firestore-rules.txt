@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // 共有リンク。リンクを知っている人は読めるが、作成と削除は本人だけ
     match /shares/{shareId} {
-      allow read: if true;
+      allow get: if true;
       allow create: if request.auth != null && request.auth.uid == request.resource.data.uid;
       allow update, delete: if request.auth != null && request.auth.uid == resource.data.uid;
     }
