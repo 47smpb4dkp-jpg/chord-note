@@ -734,60 +734,45 @@ function check(group, name, pass, detail){
   check('U','歌詞の行では候補を出さない', uu.lyricHidden);
   check('U','行のとちゅうの打ちかけ（C#）にも候補を出す', uu.midSug.join(' ')==='C#m7-5', uu.midSug.join(' '));
 
-  console.log('\n【V】響きのきれいな開放弦コード（キーごとの4つの流れ）（2026-12-04 追加）');
-  const vv = await p.evaluate(()=>{
-    const o={};
-    o.keys = OPEN_VOICINGS.map(g=>g.key+':'+g.list.length);
-    // 読み取りの確かめ：コード名の根音（分数ならベース音も）が、実際に鳴る音に入っているか
+  console.log('\n【V】響きのきれいなローコードの進行（2026-12-04 追加・2026-12-31 自作に入れ替え）');
+  const vv = await p.evaluate(async ()=>{
+    const o={bad:[]};
     const OPEN=[4,9,2,7,11,4];
-    o.bad=[];
-    OPEN_VOICINGS.forEach(g=>g.list.forEach(([n,f])=>{
-      const notes=new Set(f.map((x,i)=>x<0?null:(OPEN[i]+x)%12).filter(x=>x!=null));
-      const t=normTok(n); const m=/^([A-G][#b]?)/.exec(t); const sl=/\/([A-G][#b]?)$/.exec(t);
-      // 分数コードは根音を省くことがある（Bm7(11)/E は5弦をミュートして B を鳴らさない。記事のとおり）ので、ベース音だけ見る
-      if (sl ? !notes.has(pc(sl[1])) : !notes.has(pc(m[1]))) o.bad.push(g.key+' '+n);
-      if (f.length!==6) o.bad.push(g.key+' '+n+' 弦の数');
-      if (sl){ const low=f.findIndex(x=>x>=0); if ((OPEN[low]+f[low])%12!==pc(sl[1])) o.bad.push(g.key+' '+n+' ベースが一番低くない'); }
+    o.count = PRETTY_FLOWS.length; o.keys = new Set(PRETTY_FLOWS.map(g=>g.key)).size;
+    // コード名どおりの音だけが鳴り（省いてよいのは5度だけ）、名前の低い音がいちばん低く、4フレットまで・指4本まで
+    PRETTY_FLOWS.forEach(g=>g.list.forEach(([n,f])=>{
+      const sp=splitChord(n), t=GUESS_TYPES.find(x=>x.q===(sp.qual==='dim'?'dim7':sp.qual)), r=pc(sp.root), bs=slashBass(n);
+      const on=f.map((x,i)=>x<0?null:(OPEN[i]+x)%12).filter(x=>x!=null), iv=on.map(x=>(x-r+12)%12);
+      const low=bs==null?r:bs;
+      if (f.length!==6 || !isChordName(normTok(n)) || !t || on[0]!==low || !t.need.every(x=>iv.includes(x))
+        || !iv.every((x,i)=>i===0 || [...t.need,...t.opt].includes(x)) || Math.max(...f)>4 || fingersNeeded(f)>4) o.bad.push(g.id+' '+n);
     }));
-    o.chordNames = OPEN_VOICINGS.flatMap(g=>g.list.map(([n])=>n)).filter(n=>!isChordName(normTok(n)));
-    // コード表に出る
     myChords=[]; openSong=null; editing=null; tab='ch'; render();
-    o.btns = document.querySelectorAll('#openKeyPick .pk').length;
-    o.cardsC = [...document.querySelectorAll('#openVoicingOut .dn')].map(e=>e.textContent);
-    setOpenVoicingKey('Dm');
-    o.cardsDm = [...document.querySelectorAll('#openVoicingOut .dn')].map(e=>e.textContent);
-    o.onDm = [...document.querySelectorAll('#openKeyPick .pk.on')].map(e=>e.textContent.trim());
-    // マイコードに入れると、押さえ方ごと入る
-    setOpenVoicingKey('C'); keepVoicing('C',0);
-    o.mine = JSON.stringify(myChords[0]);
-    keepVoicing('C',0); o.mineCount = myChords.length;
-    // 譜面でそのコード名を押すと、この押さえ方が先に出る
-    showChord('Fmaj7(#11)');
-    o.popFirst = (document.querySelector('#popGrid .dl')||{}).textContent;
-    o.popCount = document.querySelectorAll('#popGrid .dcard').length;
-    closePop();
-    showChord('G6(9)'); o.g69 = (document.querySelector('#popGrid .dl')||{}).textContent; closePop();
-    showChord('Aadd9onF#'); o.onForm = (document.querySelector('#popGrid .dl')||{}).textContent; closePop();
-    // 編集画面で F と打つと変換候補に出る
-    const t='F\nあさのひかり\n';
-    const s=parseSheet(t); Object.assign(s,{id:'v',title:'v',artist:'A',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2});
-    songs=[s]; playlists=[]; tab='list'; render(); editSong('v');
-    const ta=document.getElementById('eText'); ta.selectionStart=ta.selectionEnd=1; chordSuggest();
-    o.sug=[...document.querySelectorAll('#chordSuggest button')].map(b=>b.textContent);
-    // テンションを並べた書き方を、コードとして読む
+    o.old = /渡部|watanabe/.test(document.documentElement.innerHTML);
+    o.btns = document.querySelectorAll('#flowPick .pk').length;
+    const names=()=>[...document.querySelectorAll('#flowOut .dn')].map(e=>e.textContent).join(' ');
+    o.first = names(); setFlow('am-line'); o.second = names();
+    o.on = [...document.querySelectorAll('#flowPick .pk.on')].map(e=>e.dataset.flow).join();
+    // 続けて鳴らす → もう一度押すと止まる → ほかの画面へ移っても止まる
+    toggleFlow(); o.play = !!flowTimer && gtLive.length>0 && /止める/.test(document.getElementById('flowPlayBtn').textContent);
+    toggleFlow(); o.stop = !flowTimer && gtLive.length===0 && /続けて/.test(document.getElementById('flowPlayBtn').textContent);
+    toggleFlow(); go('list'); o.stopTab = !flowTimer && gtLive.length===0; go('ch');
+    setFlow('c-top'); keepFlowChord('c-top',0); keepFlowChord('c-top',0);
+    o.mine = JSON.stringify(myChords.map(m=>[m.name,m.frets]));
+    showChord('Cadd9'); o.popFirst=(document.querySelector('#popGrid .dl')||{}).textContent; closePop();
+    myChords=[];
+    showChord('G/B'); o.slash=(document.querySelector('#popGrid .dl')||{}).textContent; closePop();
     o.tension = ['Bm7(9,11)','Bb(9,#11)','Gm7(11,13)'].map(n=>isChordName(n));
     o.tensionLine = lineKind('Bm7(9,11)   Gm7(11,13)');
-    cancelEdit(); myChords=[];
+    go('list');
     return o;
   });
-  check('V','12のキー、それぞれ4つの押さえ方が入っている', vv.keys.length===12 && vv.keys.every(k=>/:4$/.test(k)), vv.keys.join(' '));
-  check('V','読み取った押さえ方は、どれもコード名の根音（分数ならベース音）が鳴る', vv.bad.length===0, vv.bad.join('、'));
-  check('V','コード名はどれもコードとして読める', vv.chordNames.length===0, vv.chordNames.join('、'));
-  check('V','コード表にキーのボタンが12個、選んだキーの4つが順に出る', vv.btns===12 && vv.cardsC[0]==='1. Fmaj7(#11)' && vv.cardsC.length===4, vv.cardsC.join(' / '));
-  check('V','キーを切り替えると中身とボタンの印が変わる', vv.cardsDm[0]==='1. Dm7(9)' && vv.onDm.join()==='Key Dm', vv.cardsDm.join(' / '));
-  check('V','「マイコードに入れる」で押さえ方ごと入る・二重には入らない', /"frets":\[1,3,3,2,0,0\]/.test(vv.mine) && vv.mineCount===1, vv.mine);
-  check('V','譜面でそのコード名を押すと、自分の／きれいな押さえ方が先に出る', vv.popFirst==='自分の押さえ方' && vv.g69==='響きのきれいな形' && vv.onForm==='響きのきれいな形', [vv.popFirst,vv.g69,vv.onForm].join(' / '));
-  check('V','マイコードに入れたものは、編集画面で F と打つと候補に出る', vv.sug.includes('Fmaj7(#11)'), vv.sug.join(' '));
+  check('V','進行の押さえ方は、どれもコード名どおりの音が鳴り、4フレットまで・指4本まで', vv.count>=12 && vv.keys>=9 && vv.bad.length===0, vv.count+' '+vv.keys+' '+vv.bad.join('、'));
+  check('V','記事から写した一覧と出典の表示は残っていない', !vv.old);
+  check('V','進行のボタンが並び、選ぶと中身とボタンの印が変わる', vv.btns===vv.count && /^1\. Cadd9 2\. G\/B/.test(vv.first) && /^1\. Am 2\. AmM7/.test(vv.second) && vv.on==='am-line', JSON.stringify([vv.btns,vv.first,vv.second,vv.on]));
+  check('V','「続けて鳴らす」で鳴り、もう一度押すか画面を移ると止まる', vv.play && vv.stop && vv.stopTab, JSON.stringify([vv.play,vv.stop,vv.stopTab]));
+  check('V','「マイコードに入れる」で押さえ方ごと入る・二重には入らない', vv.mine==='[["Cadd9",[-1,3,2,0,3,3]]]', vv.mine);
+  check('V','譜面でコード名を押すと、自分の押さえ方が先。G/B はきれいな形が先に出る', vv.popFirst==='自分の押さえ方' && vv.slash==='響きのきれいな形', vv.popFirst+' / '+vv.slash);
   check('V','Bm7(9,11) のようにテンションを並べた書き方もコードとして読む', vv.tension.every(Boolean) && vv.tensionLine==='chord', JSON.stringify(vv.tension)+' '+vv.tensionLine);
 
   console.log('\n【W】コードの音を鳴らす・進行のタブ（2026-12-04 追加）');
@@ -849,8 +834,8 @@ function check(group, name, pass, detail){
           go('list'); o.stoppedByTab = !progOn; } catch(e){ o.loopErr = e.message; }
     // コード表のカードにも「♪ 鳴らす」
     tab='ch'; render(); drawMyChords();
-    o.chSnd = document.querySelectorAll('#shapeOut button, #openVoicingOut button').length>0 &&
-      [...document.querySelectorAll('#openVoicingOut button')].some(b=>/鳴らす/.test(b.textContent));
+    o.chSnd = document.querySelectorAll('#shapeOut button, #flowOut button').length>0 &&
+      [...document.querySelectorAll('#flowOut button')].some(b=>/鳴らす/.test(b.textContent));
     showChord('Am'); o.popSnd = [...document.querySelectorAll('#popGrid button')].some(b=>/鳴らす/.test(b.textContent)); closePop();
     progRoot=0; progId='royal'; progStyle='A'; tab='list'; render();
     return o;
@@ -1193,13 +1178,15 @@ function check(group, name, pass, detail){
     const OPEN=[4,9,2,7,11,4];
     const T={'':[0,4,7],m:[0,3,7],'7':[0,4,7,10],m7:[0,3,7,10],maj7:[0,4,7,11],'6':[0,4,7,9],m6:[0,3,7,9],sus4:[0,5,7],sus2:[0,2,7],
       add9:[0,2,4,7],'9':[0,2,4,7,10],m9:[0,2,3,7,10],'7sus4':[0,5,7,10],'11':[0,2,5,7,10],m11:[0,2,3,5,7,10],'13':[0,2,4,7,9,10],
-      m7b5:[0,3,6,10],mM7:[0,3,7,11],dim:[0,3,6,9],aug:[0,4,8]};
+      m7b5:[0,3,6,10],mM7:[0,3,7,11],dim:[0,3,6,9],aug:[0,4,8],
+      maj9:[0,2,4,7,11],maj13:[0,2,4,7,9,11],'maj7#11':[0,4,6,7,11],'69':[0,2,4,7,9],madd9:[0,2,3,7],m69:[0,2,3,7,9],
+      '7b9':[0,1,4,7,10],'7#9':[0,3,4,7,10],'7b5':[0,4,6,10],'7#5':[0,4,8,10],'5':[0,7]};
     const any=['dim','m7b5','aug'], str=f=>f.map(x=>x<0?'x':x).join('');
     ROOTS.forEach(r=>QUALITIES.forEach(({q})=>{
       const list=lowShapes(r,q);
       list.forEach(s=>{
         const iv=s.frets.map((f,i)=>f<0?null:(OPEN[i]+f-pc(r)+24)%12).filter(x=>x!=null);
-        const must=T[q].filter(x=>any.includes(q) || (x!==7 && !(['11','m11','13'].includes(q) && [2].includes(x))) || ['sus4','sus2'].includes(q));
+        const must=T[q].filter(x=>any.includes(q) || (x!==7 && !(['11','m11','13','maj13'].includes(q) && [2].includes(x))) || ['sus4','sus2','5'].includes(q));
         const held=s.frets.filter(f=>f>0);
         if (iv.length<4 || !iv.every(x=>T[q].includes(x)) || !must.every(x=>iv.includes(x)) || Math.max(...s.frets)>4
           || (held.length && Math.max(...held)-Math.min(...held)>2) || (iv[0]!==0 && !(any.includes(q) && s.label.startsWith('低い音が'))))
@@ -1225,6 +1212,36 @@ function check(group, name, pass, detail){
     go('list');
     return o;
   });
+  const lk = await p.evaluate(()=>{
+    const o={trip:[], few:[], noSlash:[], badSlash:[]}, OPEN=[4,9,2,7,11,4];
+    const keep=myChords; myChords=[];
+    ROOTS.forEach(r=>QUALITIES.forEach(({q})=>{
+      const n=r+qualLabel(q), z=splitChord(n);
+      if (!isChordName(n) || !z || z.root!==r || z.qual!==q || !shapesForName(n).length) o.trip.push(n);
+      if (!allShapes(r,q).length) o.few.push(n);
+      const t=GUESS_TYPES.find(x=>x.q===(q==='dim'?'dim7':q)), ok=[...t.need,...(q==='11'?[2,7]:t.opt)];
+      ROOTS.forEach((b,bi)=>{ if (b===r || !['','m','7','m7','maj7'].includes(q)) return;
+        const list=allShapes(r,q,bi); if (!list.length) o.noSlash.push(n+'/'+b);
+        list.forEach(s=>{ const on=s.frets.map((f,i)=>f<0?null:(OPEN[i]+f)%12).filter(x=>x!=null), iv=on.map(x=>(x-pc(r)+12)%12);
+          if (on[0]!==bi || !iv.slice(1).every(x=>ok.includes(x)) || !t.need.every(x=>iv.includes(x)) || Math.max(...s.frets)>13) o.badSlash.push(n+'/'+b+' '+s.frets.join()); }); });
+    }));
+    o.read=['CM9','C6/9','C7(9)','CM7(9)','C7+5','CM','C7♭9','F#7(♭9)','C7-5','Cadd2'].map(n=>splitChord(n).qual||'(メジャー)').join(' ');
+    o.bass=['C/G','ConG','C(onG)','C','C6/9'].map(n=>String(slashBass(n))).join(' ');
+    // 画面：低い音を選ぶと名前と形が変わり、押さえ方ごと入る
+    openSong=null; editing=null; tab='ch'; pickRoot='C'; pickQual=''; render(); setBass(7);
+    o.names=[...new Set([...document.querySelectorAll('#shapeOut .dn')].map(e=>e.textContent))].join();
+    [...document.querySelectorAll('#shapeOut .dcard button')].find(b=>/マイコード/.test(b.textContent)).click();
+    o.kept=myChords.length===1 && myChords[0].name==='C/G' && Array.isArray(myChords[0].frets);
+    setBass(null); o.back=document.querySelector('#shapeOut .dn').textContent;
+    showChord('C/G'); o.pop=[...document.querySelectorAll('#popGrid .dl')].map(e=>e.textContent); closePop();
+    myChords=keep; go('list');
+    return o;
+  });
+  check('Z','コード表の31種類は、出した名前をそのまま読み直せて、どのルートでも形が出る', lk.trip.length===0 && lk.few.length===0, JSON.stringify([lk.trip, lk.few]));
+  check('Z','分数コード（C/G など）は、書いてある低い音がいちばん低く、ほかはそのコードの音だけ。どの組み合わせでも形が出る', lk.noSlash.length===0 && lk.badSlash.length===0, JSON.stringify([lk.noSlash.slice(0,9), lk.badSlash.slice(0,9)]));
+  check('Z','CM9・C6/9・C7(9)・C7♭9 などの書き方を、それぞれの種類として読む', lk.read==='maj9 69 9 maj9 7#5 (メジャー) 7b9 7b9 7b5 add9' && lk.bass==='7 7 7 null null', lk.read+' / '+lk.bass);
+  check('Z','コード表でいちばん低い音を選ぶと C/G の形が出て、押さえ方ごとマイコードに入る。「なし」で戻る', lk.names==='C/G' && lk.kept && lk.back==='C', JSON.stringify([lk.names, lk.kept, lk.back]));
+  check('Z','譜面で C/G を押すと、低い音がソの形が先、分母なしの形は後ろ', lk.pop[0]==='自分の押さえ方' && lk.pop[1]==='ローコード' && /^分母なし/.test(lk.pop[lk.pop.length-1]), lk.pop.join('、'));
   check('Z','増やしたローコードは、12のルート×全種類で、鳴る音がそのコードの音だけ・4フレットまで・4本以上・指の幅は3フレットまで', lo.bad.length===0, lo.bad.join('、'));
   check('Z','dim と m7-5 は、どのルートでもローコードが3つ以上。同じ形は二重に出ない', lo.few.length===0 && lo.dup.length===0, JSON.stringify([lo.few, lo.dup]));
   check('Z','よく使う形（Bm7-5 の x2323x、Fdim の 1x010x など13個）が入っている', lo.known.length===0, lo.known.join('、'));
