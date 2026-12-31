@@ -1187,6 +1187,51 @@ function check(group, name, pass, detail){
   check('Z','音が止まれば針は戻り、ほかの画面に移るとマイクと音叉を止める', zu.silent && zu.stop, JSON.stringify([zu.silent, zu.stop]));
   check('Z','基準の高さの一覧は 445〜435Hz（上が＋、下が−）で、今の値に色が付く', zu.calRows==='445Hz+5,444Hz+4,443Hz+3,442Hz+2,441Hz+1,440Hz±0,439Hz-1,438Hz-2,437Hz-3,436Hz-4,435Hz-5' && /440/.test(zu.calCur), zu.calRows+' / '+zu.calCur);   check('Z','基準を 442Hz にすると 442Hz が A ぴったり・440Hz は低いと出る。440 に戻すと端末の記憶も消える', zu.calClosed && zu.cal442 && zu.cal440 && zu.calBack, JSON.stringify([zu.calClosed, zu.cal442, zu.cal440, zu.calBack]));   check('Z','音叉は基準の高さの A を約22秒鳴らし（1オクターブ上を少し混ぜる）、もう一度押すと止まる', zu.fork && zu.forkOff, JSON.stringify([zu.fork, zu.forkOff]));
 
+  console.log('\n【Z】ローコードの押さえ方を増やす（2026-12-31 追加）');
+  const lo = await p.evaluate(()=>{
+    const o={bad:[], few:[], dup:[]};
+    const OPEN=[4,9,2,7,11,4];
+    const T={'':[0,4,7],m:[0,3,7],'7':[0,4,7,10],m7:[0,3,7,10],maj7:[0,4,7,11],'6':[0,4,7,9],m6:[0,3,7,9],sus4:[0,5,7],sus2:[0,2,7],
+      add9:[0,2,4,7],'9':[0,2,4,7,10],m9:[0,2,3,7,10],'7sus4':[0,5,7,10],'11':[0,2,5,7,10],m11:[0,2,3,5,7,10],'13':[0,2,4,7,9,10],
+      m7b5:[0,3,6,10],mM7:[0,3,7,11],dim:[0,3,6,9],aug:[0,4,8]};
+    const any=['dim','m7b5','aug'], str=f=>f.map(x=>x<0?'x':x).join('');
+    ROOTS.forEach(r=>QUALITIES.forEach(({q})=>{
+      const list=lowShapes(r,q);
+      list.forEach(s=>{
+        const iv=s.frets.map((f,i)=>f<0?null:(OPEN[i]+f-pc(r)+24)%12).filter(x=>x!=null);
+        const must=T[q].filter(x=>any.includes(q) || (x!==7 && !(['11','m11','13'].includes(q) && [2].includes(x))) || ['sus4','sus2'].includes(q));
+        const held=s.frets.filter(f=>f>0);
+        if (iv.length<4 || !iv.every(x=>T[q].includes(x)) || !must.every(x=>iv.includes(x)) || Math.max(...s.frets)>4
+          || (held.length && Math.max(...held)-Math.min(...held)>2) || (iv[0]!==0 && !(any.includes(q) && s.label.startsWith('低い音が'))))
+          o.bad.push(r+q+' '+str(s.frets));
+      });
+      if (['dim','m7b5'].includes(q) && list.length<3) o.few.push(r+q);
+      const all=allShapes(r,q).map(s=>str(s.frets)); if (new Set(all).size!==all.length || !all.length) o.dup.push(r+q);
+    }));
+    const has=(r,q,f)=>allShapes(r,q).some(s=>str(s.frets)===f);
+    o.known=[['B','m7b5','x2323x'],['B','m7b5','x20201'],['F#','m7b5','2x2210'],['E','m7b5','0100xx'],['A','m7b5','x01213'],['D','m7b5','xx0111'],
+      ['C','dim','x3424x'],['F','dim','1x010x'],['F#','dim','2x121x'],['D','dim','xx0101'],['G#','dim','4x343x'],['B','dim','x20101'],['C','aug','x32110']]
+      .filter(a=>!has(...a)).map(a=>a.join(' '));
+    // コード表に出て、選んだ押さえ方ごとマイコードに入る。二重には入らない
+    const keep=myChords; myChords=[]; openSong=null; editing=null; tab='ch'; pickRoot='B'; pickQual='m7b5'; render();
+    o.cards=document.querySelectorAll('#shapeOut .dcard').length;
+    const card=[...document.querySelectorAll('#shapeOut .dcard')].find(c=>c.querySelector('.dl').textContent==='ローコード');
+    const btn=[...card.querySelectorAll('button')].find(b=>/マイコード/.test(b.textContent)); btn.click(); btn.click();
+    o.mine=JSON.stringify(myChords.map(m=>[m.name,m.frets])); o.first=JSON.stringify([['Bm7-5',lowShapes('B','m7b5')[0].frets]]);
+    myChords=keep; pickRoot='C'; pickQual='';
+    showChord('Bm7-5'); o.pop=document.querySelectorAll('#popGrid .dcard').length; closePop();
+    o.prog=voicingFor(progChords({mode:'major',steps:'VIIm7-5'},0)[0],'A');
+    o.progC=voicingFor(progChords({mode:'major',steps:'VIIm7-5'},0)[0],'C').how;
+    go('list');
+    return o;
+  });
+  check('Z','増やしたローコードは、12のルート×全種類で、鳴る音がそのコードの音だけ・4フレットまで・4本以上・指の幅は3フレットまで', lo.bad.length===0, lo.bad.join('、'));
+  check('Z','dim と m7-5 は、どのルートでもローコードが3つ以上。同じ形は二重に出ない', lo.few.length===0 && lo.dup.length===0, JSON.stringify([lo.few, lo.dup]));
+  check('Z','よく使う形（Bm7-5 の x2323x、Fdim の 1x010x など13個）が入っている', lo.known.length===0, lo.known.join('、'));
+  check('Z','コード表のローコードは、選んだ押さえ方ごとマイコードに入る（二重には入らない）', lo.cards>=6 && lo.mine===lo.first, lo.cards+' '+lo.mine);
+  check('Z','譜面で Bm7-5 を押しても同じだけ出る', lo.pop===lo.cards, lo.pop+' / '+lo.cards);
+  check('Z','進行のタブの A は m7-5 をローコードで、C はこれまで通りセーハで出す', lo.prog.how==='ローコード' && /5弦ルート/.test(lo.progC), JSON.stringify([lo.prog, lo.progC]));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

@@ -2391,6 +2391,106 @@ function buildShapes(root, qual){
   return uniq;
 }
 
+// ---- ローコード（1〜4フレットだけで押さえる形）を集める（2026-12-31 三好さんの要望） ----
+// 開放弦から4フレットまでの押さえ方を全部試し、下の決まりに合うものだけを、押さえやすい順に出す。
+//   ・鳴る音はそのコードの音だけ（よけいな音を足さない）。欠けてよいのは5度だけ
+//   ・4本以上鳴らす。途中で鳴らさない弦は1本まで（いちばん低い弦のすぐ隣だけ。指の腹で止められる）
+//   ・人差し指のセーハを数えに入れて、指4本までで押さえられる。指を広げるのは3フレットの幅まで
+//   ・いちばん低い音は根音。dim・m7-5・aug だけは、ほかの構成音が低い形も後ろに足す
+//     （前後のコードとベースを半音・全音でつなぐのに使うため）
+const LOW_TOP = 4;                       // ここまでのフレットをローコードとみなす
+const LOW_BASS_ANY = ['dim', 'm7b5', 'aug'];
+const LOW_MAX = 4;                       // 根音が低い形は4つまで。低い音がほかの構成音の形は、音ごとに1つ
+const lowMemo = {};
+// 要る指の数。押さえられないときは 9 を返す
+function fingersNeeded(f){
+  const held = f.map((x, i)=>({x, i})).filter(o=>o.x > 0);
+  if (!held.length) return 0;
+  const lo = Math.min(...held.map(o=>o.x));
+  if (held.length <= 4) return held.length;
+  // セーハ：いちばん低いフレットを人差し指1本で。開放弦と一緒には使いにくいので外す
+  const at = held.filter(o=>o.x === lo).map(o=>o.i);
+  if (at.length < 2) return 9;
+  if (f.includes(0)) return 9;
+  const n = 1 + held.length - at.length;
+  return n <= 4 ? n : 9;
+}
+function lowShapes(root, qual){
+  const key = root + '|' + qual;
+  if (lowMemo[key]) return lowMemo[key];
+  const t = GUESS_TYPES.find(x=>x.q === (qual === 'dim' ? 'dim7' : qual));
+  if (!t) return lowMemo[key] = [];
+  const r = pc(root), opt = qual === '11' ? [2, 7] : t.opt;
+  const need = t.need.map(x=>(r + x) % 12);
+  const allow = new Set([...t.need, ...opt].map(x=>(r + x) % 12));
+  const loose = LOW_BASS_ANY.includes(qual);
+  const found = [];
+  const cur = [];
+  const judge = ()=>{
+    const on = []; cur.forEach((f, i)=>{ if (f >= 0) on.push(i); });
+    if (on.length < 4) return;
+    const notes = on.map(i=>(OPEN_PC[i] + cur[i]) % 12), pcs = new Set(notes);
+    if (!need.every(x=>pcs.has(x))) return;
+    const bass = (notes[0] - r + 12) % 12;
+    if (bass !== 0 && !(loose && t.need.includes(bass))) return;
+    // 途中で鳴らさない弦は、いちばん低い弦のすぐ隣の1本だけ
+    for (let i = on[0] + 1; i < on[on.length - 1]; i++) if (cur[i] < 0 && i !== on[0] + 1) return;
+    const skip = on[1] === on[0] + 1 ? 0 : 1;
+    const held = cur.filter(x=>x > 0);
+    const hi = held.length ? Math.max(...held) : 0, span = held.length ? hi - Math.min(...held) : 0;
+    const fing = fingersNeeded(cur);
+    if (fing > 4 || span > 2) return;
+    const third = notes.filter(x=>(x - r + 12) % 12 === 4).length;      // 長3度は重ねると濁る
+    // 小さいほど押さえやすく、よく響く
+    const cost = fing + span * 1.2 + hi * 0.5 + skip * (loose ? 1.2 : 3) - on.length * 0.8
+      + (held.length > 4 ? 1 : 0) + Math.max(0, third - 1) * 0.5
+      + (opt.includes(7) && !pcs.has((r + 7) % 12) ? 1.5 : 0);
+    found.push({frets: cur.slice(), bass, cost});
+  };
+  const walk = i=>{
+    if (i === 6){ judge(); return; }
+    for (let f = -1; f <= LOW_TOP; f++){
+      if (f >= 0 && !allow.has((OPEN_PC[i] + f) % 12)) continue;
+      cur.push(f); walk(i + 1); cur.pop();
+    }
+  };
+  walk(0);
+  found.sort((a, b)=>a.cost - b.cost);
+  // 弦を1本鳴らすか鳴らさないかだけの違いは、同じ形とみなして1つにする。
+  // ただし dim・m7-5・aug は、隣の弦を飛ばす形（2x221x など）が定番なので別の形として残す
+  const alike = (a, b)=>a.every((x, i)=>x === b[i] || ((x < 0 || b[i] < 0)
+    && (!loose || a.slice(i).every(y=>y < 0) || b.slice(i).every(y=>y < 0))));
+  const picked = [];
+  for (const o of found.filter(x=>x.bass === 0)){
+    if (picked.length >= LOW_MAX) break;
+    // ふつうのコードは、いちばん良い形よりずっと押さえにくいものは出さない
+    if (!loose && picked.length && o.cost > picked[0].cost + 1.6) break;
+    if (!picked.some(p=>alike(p.frets, o.frets))) picked.push(o);
+  }
+  t.need.filter(x=>x !== 0).forEach(bs=>{
+    const o = found.find(x=>x.bass === bs);
+    if (o) picked.push(o);
+  });
+  return lowMemo[key] = picked.map(o=>{
+    const nm = SHARP[(r + o.bass) % 12];
+    return {frets: o.frets, bass: o.bass, low: true,
+            label: o.bass === 0 ? 'ローコード' : '低い音が ' + nm + (ROOT_ALT[nm] ? '（' + ROOT_ALT[nm] + '）' : '')};
+  });
+}
+// 画面に並べる順：開放弦を使う基本の形 → ローコード → 6弦・5弦・4弦ルートの形
+function allShapes(root, qual){
+  const base = buildShapes(root, qual), seen = new Set();
+  const loose = LOW_BASS_ANY.includes(qual);
+  const open = base.filter(o=>o.rank === 0);
+  // 開放弦の形と、鳴らす弦が違うだけのローコードは出さない（dim などは別の形として出す）
+  const low = lowShapes(root, qual).filter(o=>loose || !open.some(p=>
+    p.frets.every((x, i)=>x === o.frets[i] || x < 0 || o.frets[i] < 0)));
+  return [...open, ...low, ...base.filter(o=>o.rank !== 0)].filter(o=>{
+    const k = o.frets.join(',');
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+}
+
 // コード名を ルート + 種類 に分解する
 function splitChord(name){
   // ♭ ♯ △ などの記号をここでも揃え、分数コードのベース音を外してから分解する
@@ -7825,15 +7925,28 @@ function setQual(q){ pickQual = q; render(); }
 function drawShapes(){
   const box = document.getElementById('shapeOut');
   if (!box) return;
-  const list = buildShapes(pickRoot, pickQual);
+  const list = allShapes(pickRoot, pickQual);
   const label = pickRoot + (pickQual === 'maj7' ? 'M7' : pickQual === 'm7b5' ? 'm7-5' : pickQual);
   box.innerHTML = list.length
-    ? `<div class="dgrid">` + list.map(o=>`<div class="dcard"><div class="dn">${esc(label)}</div>
+    ? `<div class="dgrid">` + list.map((o, i)=>`<div class="dcard"><div class="dn">${esc(label)}</div>
         ${diagramSVG(o.frets)}<div class="dl">${esc(o.label)}</div>
         ${sndBtn(o.frets)}
-        ${isViewer?'':`<button class="mini" style="margin-top:7px" onclick="keepChord('${label}')">マイコードに入れる</button>`}
+        ${isViewer?'':`<button class="mini" style="margin-top:7px" onclick="${o.low ? `keepShape(${i})` : `keepChord('${label}')`}">マイコードに入れる</button>`}
         </div>`).join('') + `</div>`
     : `<p class="empty">この組み合わせの形はまだ入っていません。</p>`;
+}
+
+// ローコードは形がいくつもあるので、選んだ押さえ方ごとマイコードに入れる
+function keepShape(i){
+  if (isViewer) return;
+  const o = allShapes(pickRoot, pickQual)[i]; if (!o) return;
+  const name = pickRoot + qualLabel(pickQual);
+  if (myChords.some(m=>m.name === name && m.frets && m.frets.join(',') === o.frets.join(','))){
+    alertShare('すでに登録済みです'); return;
+  }
+  myChords.push({name, frets:[...o.frets], note:o.label});
+  persistMeta(); drawMyChords();
+  alertShare(`${name} をマイコードに入れました`);
 }
 
 function showChord(name){
@@ -7841,10 +7954,10 @@ function showChord(name){
   // マイコードと「響きのきれいな開放弦コード」に同じ名前の押さえ方があれば、それを先に出す
   const named = namedVoicings(name);
   const seen = new Set(named.map(o=>o.frets.join(',')));
-  const list = named.concat((sp ? buildShapes(sp.root, sp.qual) : []).filter(o=>!seen.has(o.frets.join(','))));
+  const list = named.concat((sp ? allShapes(sp.root, sp.qual) : []).filter(o=>!seen.has(o.frets.join(','))));
   document.getElementById('popName').textContent = name;
   document.getElementById('popDesc').textContent = list.length
-    ? '押さえやすい形から順に並べています。' : 'この形はまだ入っていません。';
+    ? 'ローコードから順に並べています。' : 'この形はまだ入っていません。';
   document.getElementById('popGrid').innerHTML = list.map(o=>
     `<div class="dcard"><div class="dn">${esc(name)}</div>${diagramSVG(o.frets)}
      <div class="dl">${esc(o.label)}</div>${sndBtn(o.frets)}</div>`).join('');
@@ -8164,6 +8277,9 @@ function voicingFor(c, style){
     if (open) return {frets: open.frets, how: '開放弦を使う形（セーハの形が無い）'};
   }
   if (open) return {frets: open.frets, how: '開放弦を使う形'};
+  // dim・m7-5・aug は、セーハより先にローコードを使う（前後の開放弦のコードから手が大きく動かない）
+  const low = LOW_BASS_ANY.includes(c.q) && lowShapes(c.rootSharp, c.q).find(o=>o.bass === 0);
+  if (low) return {frets: low.frets, how: low.label};
   if (barre) return {frets: barre.frets, how: 'セーハ（開放弦の形が無い）'};
   const any = shapes[0];
   return any ? {frets: any.frets, how: any.label} : null;
