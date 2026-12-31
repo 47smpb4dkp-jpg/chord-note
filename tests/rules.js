@@ -1249,6 +1249,41 @@ function check(group, name, pass, detail){
   check('Z','譜面で Bm7-5 を押しても同じだけ出る', lo.pop===lo.cards, lo.pop+' / '+lo.cards);
   check('Z','進行のタブの A は m7-5 をローコードで、C はこれまで通りセーハで出す', lo.prog.how==='ローコード' && /5弦ルート/.test(lo.progC), JSON.stringify([lo.prog, lo.progC]));
 
+  console.log('\n【Z】鳴らす音を自然なギターに近づける（2026-12-31 追加）');
+  const sd = await p.evaluate(async ()=>{
+    const o={off:[], bad:[]}, sr=44100, oc=new OfflineAudioContext(1,1,sr);
+    const mag=(y,f,a,n)=>{ let c=0,d=0; for(let i=0;i<n;i++){ const x=y[a+i]*(.5-.5*Math.cos(2*Math.PI*i/n)), q=2*Math.PI*f*i/sr; c+=x*Math.cos(q); d+=x*Math.sin(q); } return Math.hypot(c,d); };
+    const fresh=()=>Object.keys(gtCache).forEach(k=>delete gtCache[k]);
+    o.kept=[...new Set(Object.values(gtCache).map(b=>b.sampleRate))];
+    fresh();   // 再生で作った音は、機械によって1秒の細かさ（48000 など）が違うので、測る前に作り直す
+    for (const [m,s,f] of [[40,0,0],[48,0,8],[48,1,3],[50,2,0],[55,3,0],[60,4,1],[64,5,0],[76,5,12],[79,5,15]]){
+      const y=pluckBuffer(oc,m,s,f).getChannelData(0), f0=440*Math.pow(2,(m-69)/12);
+      let best=0, at=0; for(let c=-20;c<=20;c++){ const v=mag(y,f0*Math.pow(2,c/1200),3000,22050); if(v>best){best=v;at=c;} }
+      if (Math.abs(at)>2) o.off.push(m+':'+at);
+      const lv=a=>{ let q=0; for(let i=0;i<4000;i++) q+=y[a+i]**2; return q; };
+      if (!y.every(Number.isFinite) || !(lv(1000)>lv(20000) && lv(20000)>lv(60000)) || Math.abs(y[y.length-1])>.001) o.bad.push(m);
+    }
+    // 同じ弦を弾き直すと前の音が止まる。鳴らさない弦の音も、次のストロークで止まる
+    gtStop(); const c=gtContext(), t=c.currentTime+.05;
+    gtStrum(c,[0,2,2,1,0,0],t,.2); o.six=gtRing.filter(Boolean).length;
+    const old=gtRing[1]; gtStrum(c,[-1,-1,0,2,3,2],t+.2,.2);
+    o.four=gtRing.filter(Boolean).length; o.muted=!gtRing[0] && !gtRing[1] && !!old;
+    // まだ鳴り始めていない音は、止めたあとに鳴らない（音量の予約が消えて一瞬大きく鳴らないように）
+    let cut=0; gtLive.forEach(x=>{ if (x.gtAt>c.currentTime){ const f=x.stop.bind(x); x.stop=(...a)=>{ if(!a.length) cut++; return f(...a); }; } });
+    const wait=gtLive.filter(x=>x.gtAt>c.currentTime).length;
+    gtStop(); o.empty=gtLive.length===0 && gtRing.length===0 && wait>0 && cut===wait;
+    // 余韻がうねらない：高い倍音は、いちど下がったら戻らない
+    fresh(); o.wob=0; for (const [m,s,f] of [[40,0,0],[48,1,3],[55,3,0],[64,5,0]]){
+      const y=pluckBuffer(oc,m,s,f).getChannelData(0), k=Math.round(2200/(440*Math.pow(2,(m-69)/12))), f0=440*Math.pow(2,(m-69)/12);
+      let lo=1e9; for (let a=1500;a<44100;a+=2205){ const v=20*Math.log10(mag(y,k*f0,a,4096)+1e-9); lo=Math.min(lo,v); o.wob=Math.max(o.wob,v-lo); }
+    }
+    o.wob=+o.wob.toFixed(2);
+    return o;
+  });
+  check('Z','鳴らす音の高さは2セント以内（6弦開放〜1弦15フレット）。だんだん小さくなり、最後は切れずに消える', sd.off.length===0 && sd.bad.length===0, JSON.stringify([sd.off, sd.bad]));
+  check('Z','余韻がうねらない（ビヨヨヨンとならない）', sd.wob<1, String(sd.wob));
+  check('Z','次のコードを弾くと、使わない弦の前の音は止まる。止めると全部消える', sd.six===6 && sd.four===4 && sd.muted && sd.empty, JSON.stringify(sd));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

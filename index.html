@@ -8092,7 +8092,7 @@ document.getElementById('pop').addEventListener('click', e=>{ if(e.target.id==='
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closePop(); });
 
 /* ---- コードの音を鳴らす（2026-12-04 三好さんの要望） ----
-   生のギターの録音は使わず、計算で「弦をはじいた音」を作る（Karplus-Strong という作り方）。
+   生のギターの録音は使わず、計算で「弦をはじいた音」を作る（弦の中を波が往復するようすをまねる作り方）。
    ファイルが要らないのでアプリは重くならない。本物そっくりではないが、和音の響きは分かる。
    押すと「ジャラーン（ストローク）」のあと「6弦から1弦へ1音ずつ（アルペジオ）」を続けて鳴らす */
 const OPEN_MIDI = [40, 45, 50, 55, 59, 64];          // 6弦 E2 〜 1弦 E4
@@ -8106,25 +8106,7 @@ function gtContext(){
   try{ if (navigator.audioSession && navigator.audioSession.type === 'auto') navigator.audioSession.type = 'playback'; }catch(e){}
   if (!gtCtx){
     gtCtx = new AC();
-    gtOut = gtCtx.createGain(); gtOut.gain.value = 0.9;
-    // アコースティックギターの胴の響き（2026-12-05 「ギラギラ → まろやかに」）：
-    // 低めの胴鳴り（100Hz・220Hz あたり）を少し持ち上げ、耳につく高い成分（3kHz より上）を丸める
-    const peak = (f, q, g)=>{ const b = gtCtx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = f; b.Q.value = q; b.gain.value = g; return b; };
-    const body1 = peak(105, 1.4, 4), body2 = peak(225, 1.6, 2.5), nasal = peak(1200, 1.0, -2);
-    const shelf = gtCtx.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 3200; shelf.gain.value = -7;
-    const lp = gtCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500; lp.Q.value = 0.5;
-    // 小さな部屋で弾いたような、ごく短い残響を薄く足す
-    const len = Math.floor(gtCtx.sampleRate * 0.45), ir = gtCtx.createBuffer(2, len, gtCtx.sampleRate);
-    for (let ch = 0; ch < 2; ch++){
-      const d = ir.getChannelData(ch); let lpv = 0;
-      for (let i = 0; i < len; i++){ lpv = lpv * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = lpv * Math.pow(1 - i / len, 3); }
-    }
-    const room = gtCtx.createConvolver(); room.buffer = ir;
-    const wet = gtCtx.createGain(); wet.gain.value = 0.16;
-    const comp = gtCtx.createDynamicsCompressor();
-    gtOut.connect(body1); body1.connect(body2); body2.connect(nasal); nasal.connect(shelf); shelf.connect(lp);
-    lp.connect(comp); lp.connect(room); room.connect(wet); wet.connect(comp);
-    comp.connect(gtCtx.destination);
+    gtOut = gtBody(gtCtx);
   }
   if (gtCtx.state !== 'running'){ try{ gtCtx.resume(); }catch(e){} }   // iPhone は 'interrupted' になることもある
   gtUsed = performance.now();
@@ -8145,25 +8127,58 @@ function gtIdleCheck(){
 }
 function gtRelease(){
   if (!gtCtx || gtBusy()) return false;
-  const c = gtCtx; gtCtx = null; gtOut = null;
+  const c = gtCtx; gtCtx = null; gtOut = null; gtRing.length = 0;
   try{ c.close(); }catch(e){}
   try{ if (navigator.audioSession && navigator.audioSession.type === 'playback') navigator.audioSession.type = 'auto'; }catch(e){}
   return true;
 }
-/* 弦ごとの鳴り方（2026-12-04 三好さんの要望：同じ高さの音でも、弦が違えば少し違って聞こえるように）
-   dark … はじいた瞬間の音のこもり具合（太い弦ほどこもる＝低音より）
-   damp … 鳴っている間に高い成分が減る速さ（0.5 が一番早い。細い弦ほど遅い＝きらきらが残る）
-   keep … 音の伸び（太い弦ほど長く鳴る）
-   さらに、フレットを押さえるほど「はじく位置」が弦の真ん中に寄るので、少し丸い音になる
-   （開放の C、3フレットのセーハの C、8フレットの6弦ルートの C が、それぞれ違って聞こえる） */
+/* 胴と部屋の響き（2026-12-31 三好さん：もっとナチュラルに）
+   ギターの胴は、決まった高さ（100Hz・200Hz あたりなど）でよく鳴る木の箱。その鳴り方を短い波形として作り、
+   弦の音に重ねる。左右で少し変えてあるので、音が真ん中に張り付かない。弦の音の入口を返す */
+const BODY_MODES = [[102,.75,.30],[196,.85,.22],[228,.40,.20],[292,.30,.16],[384,.42,.14],[482,.30,.12],[565,.28,.10],[705,.28,.09],[880,.22,.08]];
+function gtBody(ctx){
+  const sr = ctx.sampleRate, input = ctx.createGain(); input.gain.value = 0.62;
+  // いつも同じ胴になるように、決まった順番の乱数を使う
+  let seed = 20261231; const rnd = ()=>{ seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const len = Math.floor(sr * 0.32), ir = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++){
+    const d = ir.getChannelData(ch);
+    const modes = BODY_MODES.map(([f, g, t])=>[f * (1 + (ch ? .006 : -.006)), g * (f < 300 ? 0.45 : 1), t]);   // 低い響きは控えめに（こもらないように）
+    for (let k = 0; k < 36; k++) modes.push([1000 * Math.pow(4.6, (k + rnd()) / 36), 0.14 * (1 - k / 60), .018 + .014 * rnd()]);
+    modes.forEach(([f, g, t])=>{
+      const tau = t / 6.9, amp = g * 2 / (tau * sr), ph = rnd() < .5 ? 1 : -1, n = Math.min(len, Math.floor(t * 1.2 * sr));
+      for (let i = 0; i < n; i++) d[i] += ph * amp * Math.exp(-i / sr / tau) * Math.sin(2 * Math.PI * f * i / sr);
+    });
+  }
+  const body = ctx.createConvolver(); body.normalize = false; body.buffer = ir;
+  const low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 65; low.Q.value = 0.6;
+  const pr = ctx.createBiquadFilter(); pr.type = 'peaking'; pr.frequency.value = 2600; pr.Q.value = 0.7; pr.gain.value = 2;     // 弦のクリアさ
+  const ls = ctx.createBiquadFilter(); ls.type = 'lowshelf'; ls.frequency.value = 260; ls.gain.value = -2.5;                    // 低音のふくらみを抑える
+  // 小さな部屋の残響。高い音ほど早く消える
+  const rl = Math.floor(sr * 0.7), rir = ctx.createBuffer(2, rl, sr);
+  for (let ch = 0; ch < 2; ch++){
+    const d = rir.getChannelData(ch); let v = 0; const pre = Math.floor(sr * (.011 + ch * .003));
+    for (let i = pre; i < rl; i++){ const x = (i - pre) / (rl - pre), a = .45 + .45 * x; v = v * a + (rnd() * 2 - 1) * (1 - a); d[i] = v * Math.exp(-5.5 * x) * (1 - x); }
+  }
+  const room = ctx.createConvolver(); room.buffer = rir;
+  const wet = ctx.createGain(); wet.gain.value = 0.12;
+  // 音割れだけを防ぐ。強くかけると、鳴り終わりが持ち上がって不自然になる
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .18;
+  input.connect(low); low.connect(pr); low.connect(body); body.connect(pr); pr.connect(ls);
+  ls.connect(comp); ls.connect(room); room.connect(wet); wet.connect(comp); comp.connect(ctx.destination);
+  return input;
+}
+/* 弦ごとの鳴り方（2026-12-04 同じ高さの音でも、弦が違えば少し違って聞こえるように／2026-12-31 作り直し）
+   ring … 音の伸び（秒。太い弦ほど長い） / high … 高い成分（3kHz）が残る秒数 / edge … はじいた瞬間の明るさ（Hz。細い弦ほど明るい）
+   フレットを押さえるほど、伸びが短く、はじく位置が弦の真ん中に寄って丸い音になる */
 const STRING_TONE = [
-  // 2026-12-05：全体にまろやかに（当たりを柔らかく、高い成分を早めに減らす）。弦ごとの差は残す
-  {dark:0.86, damp:0.50, keep:0.9975},   // 6弦（太い）
-  {dark:0.82, damp:0.49, keep:0.9972},   // 5弦
-  {dark:0.77, damp:0.48, keep:0.9970},   // 4弦
-  {dark:0.72, damp:0.47, keep:0.9968},   // 3弦
-  {dark:0.66, damp:0.45, keep:0.9966},   // 2弦
-  {dark:0.60, damp:0.43, keep:0.9964}    // 1弦（細い）
+  {ring:10.5, high:1.58, edge:4387},   // 6弦（太い）
+  {ring:9.6, high:1.75, edge:5265},   // 5弦
+  {ring:8.4, high:1.90, edge:6142},   // 4弦
+  {ring:7.2, high:1.97, edge:7020},   // 3弦
+  {ring:6.3, high:2.11, edge:8482},   // 2弦
+  {ring:5.7, high:2.28, edge:9652}    // 1弦（細い）
 ];
 // 1つの音の波形を作って覚えておく（同じ弦・同じフレットは作り直さない）
 function pluckBuffer(ctx, midi, str, fret){
@@ -8171,50 +8186,96 @@ function pluckBuffer(ctx, midi, str, fret){
   const key = midi + '|' + str + '|' + fret;
   if (gtCache[key]) return gtCache[key];
   const keys = Object.keys(gtCache);
-  if (keys.length > 90) keys.slice(0, 30).forEach(k=>delete gtCache[k]);   // 覚えすぎない
+  if (keys.length > 40) keys.slice(0, 12).forEach(k=>delete gtCache[k]);   // 覚えすぎない
   const tone = STRING_TONE[str] || STRING_TONE[3];
-  const sr = ctx.sampleRate, f = 440 * Math.pow(2, (midi - 69) / 12);
-  const len = Math.floor(sr * 2.4);
+  const sr = ctx.sampleRate, f = 440 * Math.pow(2, (midi - 69) / 12), P = sr / f;
+  const len = Math.floor(sr * (5.0 - str * 0.2));
   const buf = ctx.createBuffer(1, len, sr), y = buf.getChannelData(0);
-  const N = Math.max(2, Math.round(sr / f));
-  // はじいた瞬間：弦の太さに合わせてなめらかにした雑音（押さえるほど少しこもる）
-  const dark = Math.min(0.9, tone.dark + fret * 0.008);
+  // はじいた形：はじく位置で決まる幅の山を、指の丸みでなめらかにする。ごく少しだけ、指がこすれる雑音を混ぜる
+  const N = Math.ceil(P), pos = Math.min(0.42, 0.15 * Math.pow(2, fret / 12)), W = pos * P;
+  const edge = tone.edge * (1 - fret * 0.018), a = Math.exp(-2 * Math.PI * edge / sr);
   const ex = new Float32Array(N);
-  let prev = 0;
-  for (let i = 0; i < N; i++){ prev = prev * dark + (Math.random() * 2 - 1) * (1 - dark); ex[i] = prev; }
-  // はじく位置：開放弦では弦の端から 1/8 ほど。押さえるほど弦が短くなり、位置が真ん中へ寄る
-  const pos = Math.min(0.45, 0.125 / Math.pow(2, -fret / 12));
-  const D = Math.max(1, Math.round(pos * N));
-  for (let i = 0; i < N; i++) y[i] = ex[i] - (i >= D ? ex[i - D] : 0) * 0.9;
-  // 弦の中を行き来しながら、高い成分から減っていく（太い弦・押さえた弦ほど早く減る）
-  const S = Math.min(0.5, tone.damp + fret * 0.004), keep = tone.keep - fret * 0.00008;
-  for (let i = N; i < len; i++) y[i] = keep * ((1 - S) * y[i - N] + S * (i - N - 1 >= 0 ? y[i - N - 1] : 0));
-  let peak = 0; for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(y[i]));
-  const fade = Math.floor(sr * 0.25);
+  let v1 = 0, v2 = 0, mean = 0;
+  for (let k = 0; k < 2; k++) for (let i = 0; i < N; i++){   // 2周して、つなぎ目の段差をなくす
+    const x = (i < W ? 1 : 0) + (Math.random() - .5) * .16;
+    v1 = v1 * a + x * (1 - a); v2 = v2 * a + v1 * (1 - a); ex[i] = v2 + 1.2 * (v1 - v2);
+  }
+  for (let i = 0; i < N; i++) mean += ex[i] / N;
+  for (let i = 0; i < N; i++) ex[i] -= mean;
+  // 弦は縦と横に揺れ、片方は早く、もう片方は長く残る。
+  // 2つの高さは必ず同じにする（少しでもずらすと、余韻に「ビヨヨヨン」といううねりが出る）
+  const ring = tone.ring * Math.pow(0.965, fret) * Math.pow(0.985, Math.max(0, midi - 52));
+  const T = P, w = 2 * Math.PI / T;
+  [[1, .62], [.55, .38]].forEach(([life, mix])=>{
+    const wh = 2 * Math.PI * Math.min(3000, sr * .3) / sr;
+    // 1往復ごとの減り方。高い成分ほど早く減るように、なめらかにする強さ b を決める
+    const g0 = Math.pow(10, -3 * T / (sr * ring * life)), gh = Math.pow(10, -3 * T / (sr * Math.min(tone.high, ring * life)));
+    const q = Math.min(.9999, gh / g0) ** 2, B = (1 - q * Math.cos(wh)) / (1 - q), b = B - Math.sqrt(Math.max(0, B * B - 1));
+    const mag = (1 - b) / Math.sqrt(1 - 2 * b * Math.cos(w) + b * b), g = Math.min(.99995, g0 / mag);
+    // 音の高さをぴったり合わせる（前は1点単位に丸めていたので、和音が少し濁っていた）
+    const rest = T - Math.atan2(b * Math.sin(w), 1 - b * Math.cos(w)) / w;
+    const D = Math.floor(rest - .3), d = rest - D, C = Math.sin((1 - d) * w / 2) / Math.sin((1 + d) * w / 2);
+    const line = new Float32Array(D); let at = 0, lp = 0, x1 = 0, y1 = 0;
+    for (let i = 0; i < len; i++){
+      const out = line[at] + (i < N ? ex[i] * mix : 0);
+      y[i] += out;
+      lp = out * (1 - b) + lp * b;
+      const x = lp * g, z = C * (x - y1) + x1; x1 = x; y1 = z;
+      line[at] = z; if (++at >= D) at = 0;
+    }
+  });
+  let click = 0, peak = 0;   // click … 弦をはじいた瞬間の小さな「カツッ」
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(y[i]));
+  const fade = Math.floor(sr * 1.4), rise = Math.floor(sr * .0012);
   for (let i = 0; i < len; i++){
-    y[i] = y[i] / (peak || 1);
-    if (i > len - fade) y[i] *= (len - i) / fade;
+    y[i] /= (peak || 1);
+    if (i < rise) y[i] *= i / rise;
+    if (i < sr * .012){ const c = Math.random() - .5; y[i] += (c - click) * 0.1 * Math.exp(-i / (sr * .0022)); click = c; }
+    if (i > len - fade){ const x = (len - i) / fade; y[i] *= x * x * (3 - 2 * x); }
   }
   return (gtCache[key] = buf);
 }
+const gtRing = [];   // 弦ごとに、いま鳴っている音（同じ弦をもう一度弾いたら、前の音は止まる）
+function gtDamp(str, when, tc){
+  const o = gtRing[str]; if (!o) return;
+  gtRing[str] = null;
+  try{ o.g.gain.setTargetAtTime(0, when, tc); o.src.stop(when + tc * 7); }catch(e){}
+}
 function gtNote(ctx, midi, when, vol, str, fret){
   const src = ctx.createBufferSource(); src.buffer = pluckBuffer(ctx, midi, str, fret || 0);
-  const g = ctx.createGain(); g.gain.value = vol;
-  src.connect(g); g.connect(gtOut);
-  src.start(when);
+  // 人が弾くと1回ごとに強さがわずかに違う。弱く弾いた音は少しこもる
+  const v = vol * (.94 + Math.random() * .12);
+  const g = ctx.createGain(); g.gain.setValueAtTime(v, Math.max(0, when - .001));
+  const touch = ctx.createBiquadFilter(); touch.type = 'lowpass'; touch.Q.value = .5;
+  touch.frequency.value = Math.min(14000, 8000 + v * 20000);
+  src.connect(touch); touch.connect(g); g.connect(gtOut);
+  src.gtGain = g;
+  if (str != null){ gtDamp(str, when, .012); gtRing[str] = {src, g}; }
+  src.start(when); src.gtAt = when;
   gtLive.push(src);
   src.onended = ()=>{ const i = gtLive.indexOf(src); if (i >= 0) gtLive.splice(i, 1); };
 }
-function gtStop(){ gtLive.splice(0).forEach(s=>{ try{ s.stop(); }catch(e){} }); }
+// 止めるときは、弦に手を置いたようにすっと消す（ぶつっと切らない）
+function gtStop(){
+  gtRing.length = 0;
+  const t = gtCtx ? gtCtx.currentTime : 0;
+  gtLive.splice(0).forEach(s=>{ try{
+    if (s.gtAt > t){ s.stop(); return; }   // まだ鳴り始めていない音は、鳴らさない
+    const p = s.gtGain.gain; p.cancelScheduledValues(t); p.setTargetAtTime(0, t, .02); s.stop(t + .15);
+  }catch(e){ try{ s.stop(); }catch(_){} } });
+}
 // 鳴らす弦を低い方から {m:音の高さ, s:弦（0=6弦）, f:フレット}
 function soundingNotes(frets){
   return (frets || []).map((f, i)=>f < 0 ? null : {m: OPEN_MIDI[i] + f, s: i, f}).filter(Boolean);
 }
 function soundingMidi(frets){ return soundingNotes(frets).map(n=>n.m); }
 function gtPlay(ctx, n, when, vol){ gtNote(ctx, n.m, when, vol, n.s, n.f); }
-// ジャン：低い弦から、歯切れよく（1本 10ms ずつ）ずらして鳴らす
+// ジャン：低い弦から、歯切れよく（1本 10ms 前後）ずらして鳴らす。使わない弦は、前のコードの音を止める
+function gtMuteUnused(frets, when){ (frets || []).forEach((f, i)=>{ if (f < 0) gtDamp(i, when, .03); }); }
 function gtStrum(ctx, frets, when, vol){
-  soundingNotes(frets).forEach((n, k)=>gtPlay(ctx, n, when + k * 0.010, vol));
+  gtMuteUnused(frets, when);
+  let t = when;
+  soundingNotes(frets).forEach(n=>{ gtPlay(ctx, n, t, vol * (n.s < 2 ? .92 : 1)); t += 0.008 + Math.random() * 0.005; });
 }
 // アルペジオの順番：鳴らす弦を低い方から1回ずつ、同じ音を続けて弾かない。
 // 枠（8分音符の数）より弦が多いときは、根音と一番高い弦を残して間を飛ばす。少ないときは余りを伸ばす（休み）
@@ -8518,6 +8579,8 @@ function progTick(){
         // アルペジオ：8分音符で低い弦から1回ずつ。弦が少なければ余りは伸ばす（同じ音を続けて弾かない）
         const ns = soundingNotes(f);
         const order = arpOrder(ns.length, c.beats * 2);
+        // コードが変わるときは手を離すので、前のコードの音を全部止める
+        if (progBeat === 0) gtMuteUnused([-1,-1,-1,-1,-1,-1], progNext);
         [0, 1].forEach(h=>{
           const k = order[progBeat * 2 + h];
           if (k == null) return;
