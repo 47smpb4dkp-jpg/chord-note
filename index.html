@@ -2429,6 +2429,9 @@ function buildShapes(root, qual){
 const LOW_TOP = 4;                       // ここまでのフレットをローコードとみなす
 const LOW_BASS_ANY = ['dim', 'm7b5', 'aug'];
 const LOW_MAX = 4;                       // 根音が低い形は4つまで。低い音がほかの構成音の形は、音ごとに1つ
+// よく使う種類は、ローコードを多めに出す（2027-01-01 三好さんの要望）
+const COMMON_QUAL = ['', 'm', '7', 'm7', 'maj7', '6', 'm6', 'sus4', 'sus2', 'add9', '9', 'm9', '7sus4'];
+const LOW_MAX_COMMON = 6;
 const lowMemo = {};
 // 要る指の数。押さえられないときは 9 を返す
 function fingersNeeded(f){
@@ -2501,11 +2504,11 @@ function lowShapes(root, qual, bassPc){
   // ただし dim・m7-5・aug は、隣の弦を飛ばす形（2x221x など）が定番なので別の形として残す
   const alike = (a, b)=>a.every((x, i)=>x === b[i] || ((x < 0 || b[i] < 0)
     && (!loose || a.slice(i).every(y=>y < 0) || b.slice(i).every(y=>y < 0))));
-  const picked = [];
+  const picked = [], common = !slash && COMMON_QUAL.includes(qual);
   for (const o of found.filter(x=>slash || x.bass === 0)){
-    if (picked.length >= LOW_MAX) break;
+    if (picked.length >= (common ? LOW_MAX_COMMON : LOW_MAX)) break;
     // ふつうのコードは、いちばん良い形よりずっと押さえにくいものは出さない
-    if (picked.length && o.cost > picked[0].cost + (slash ? 2.5 : loose ? 99 : 1.6)) break;
+    if (picked.length && o.cost > picked[0].cost + (slash ? 2.5 : loose ? 99 : common ? 3 : 1.6)) break;
     if (!picked.some(p=>alike(p.frets, o.frets))) picked.push(o);
   }
   if (loose && !slash) [...new Set(found.map(x=>x.bass))].filter(x=>x !== 0).sort((a, b)=>a - b)
@@ -2536,7 +2539,38 @@ function highShapes(root, qual, bassPc){
   });
   return lowMemo[key] = out;
 }
-// 画面に並べる順：開放弦を使う基本の形 → ローコード → 6弦・5弦・4弦ルートの形
+// ---- よく使うコードの、別の押さえ方（2027-01-01 三好さんの要望） ----
+// [根音の弦（0=6弦）, 根音のフレットからの差（6弦→1弦、null は鳴らさない）, 名前, 弦を少なくした形か]
+// どれも指4本までで押さえられる定番の形。キーに合わせて、いちばん低い位置へずらして使う
+const X = null;
+// 探し方の点数では後ろに回るが、よく使われるローコード
+const LOW_EXTRA = {'G':[[3,2,0,0,3,3]], 'Em7':[[0,2,2,0,3,3]], 'A7':[[-1,0,2,2,2,3]], 'E7':[[0,2,2,1,3,0]], 'Am7':[[-1,0,2,2,1,3]]};
+const TRIAD = '高い3本だけ', TOP4 = '高い4本だけ', JAZZ6 = '6弦ルート・隣の弦を飛ばす形', JAZZ5 = '5弦ルート・中の4本';
+const MORE_FORMS = {
+  '': [[1,[X,0,-1,-3,-2,-3],'5弦ルート・C の形'], [0,[0,-1,-3,-3,-3,X],'6弦ルート・G の形'],
+       [5,[X,X,X,1,0,0],TRIAD,1], [4,[X,X,X,-1,0,-1],TRIAD,1], [3,[X,X,X,0,0,-2],TRIAD,1]],
+  'm': [[5,[X,X,X,0,0,0],TRIAD,1], [4,[X,X,X,-1,0,-2],TRIAD,1], [3,[X,X,X,0,-1,-2],TRIAD,1]],
+  '7': [[1,[X,0,-1,0,-2,X],'5弦ルート・C7 の形'], [1,[X,0,2,2,2,3],'5弦ルート・高い音が7度'], [0,[0,X,0,1,0,X],JAZZ6,1],
+        [4,[X,X,1,2,0,2],TOP4,1], [3,[X,X,0,0,0,1],TOP4,1]],
+  'm7': [[0,[0,X,0,0,0,X],JAZZ6,1], [4,[X,X,0,2,0,2],TOP4,1], [3,[X,X,0,0,-1,1],TOP4,1]],
+  'maj7': [[1,[X,0,-1,-3,-3,-3],'5弦ルート・CM7 の形'], [0,[0,X,1,1,0,X],JAZZ6,1], [3,[X,X,0,0,0,2],TOP4,1]],
+  '6': [[0,[0,X,-1,1,0,X],JAZZ6,1], [1,[X,0,-1,-1,-2,X],JAZZ5,1]],
+  'm6': [[0,[0,X,-1,0,0,X],JAZZ6,1]],
+  'add9': [[1,[X,0,-1,-3,0,X],JAZZ5,1]],
+  '9': [[1,[X,0,-1,0,0,0],'5弦ルート・C9 の形'], [0,[0,X,0,1,0,2],'6弦ルート・高い音が9度']],
+  'm9': [[1,[X,0,-2,0,0,X],JAZZ5,1], [0,[0,X,0,0,0,2],'6弦ルート・高い音が9度']],
+  'maj9': [[1,[X,0,-1,1,0,X],JAZZ5,1]],
+  '7sus4': [[0,[0,X,0,2,0,X],JAZZ6,1], [1,[X,0,0,0,-2,X],JAZZ5,1]]
+};
+function moreShapes(root, qual){
+  return (MORE_FORMS[qual] || []).map(([str, form, name, few])=>{
+    let n = (pc(root) - OPEN_PC[str] + 12) % 12;
+    while (form.some(x=>x != null && n + x < 0)) n += 12;
+    const frets = form.map(x=>x == null ? -1 : n + x), held = frets.filter(x=>x > 0);
+    return {frets, low: true, few: !!few, label: name + (frets.includes(0) ? '' : '（' + Math.min(...held) + 'F〜）')};
+  }).filter(o=>Math.max(...o.frets) <= 15 && !(o.few && o.frets[0] === 0));   // 6弦開放の「隣を飛ばす形」は、ふつうの形で足りる
+}
+// 画面に並べる順：開放弦を使う基本の形 → ローコード → 6弦・5弦・4弦ルートの形 → 別の押さえ方
 function allShapes(root, qual, bassPc){
   const seen = new Set();
   const once = o=>{ const k = o.frets.join(','); return seen.has(k) ? false : (seen.add(k), true); };
@@ -2548,9 +2582,11 @@ function allShapes(root, qual, bassPc){
   const loose = LOW_BASS_ANY.includes(qual);
   const open = base.filter(o=>o.rank === 0);
   // 開放弦の形と、鳴らす弦が違うだけのローコードは出さない（dim などは別の形として出す）
-  const low = lowShapes(root, qual).filter(o=>loose || !open.some(p=>
-    p.frets.every((x, i)=>x === o.frets[i] || x < 0 || o.frets[i] < 0)));
-  return [...open, ...low, ...base.filter(o=>o.rank !== 0)].filter(once);
+  const near = (a, b)=>a.frets.every((x, i)=>x === b.frets[i] || x < 0 || b.frets[i] < 0);
+  const extra = (LOW_EXTRA[root + qual] || []).map(f=>({frets: f, bass: 0, low: true, label: 'ローコード'}));
+  const low = [...extra, ...lowShapes(root, qual).filter(o=>loose || ![...open, ...extra].some(p=>near(p, o)))];
+  const main = [...open, ...low, ...base.filter(o=>o.rank !== 0)].filter(once);
+  return [...main, ...moreShapes(root, qual).filter(o=>(o.few || !main.some(p=>near(p, o))) && once(o))];
 }
 // 「C/G」「ConG」のベース音（0〜11）。分数でなければ null
 function slashBass(name){
@@ -5755,13 +5791,6 @@ function renderInner(){
           /${x}${ROOT_ALT[x]?`<i>${ROOT_ALT[x]}</i>`:''}</button>`).join('') + `</div>
       <div class="secthead" style="margin-top:20px">押さえ方</div>
       <div id="shapeOut"></div>
-      <div class="card" style="margin-top:22px">
-        <h2>響きのきれいなローコードの進行</h2>
-        <p class="sub">開放弦や同じ音を残したままつながる、短い進行です。上から選んで、この順に弾いてみてください。</p>
-        <div class="picker" id="flowPick">${PRETTY_FLOWS.map(g=>
-          `<button class="pk${g.id===flowId?' on':''}" data-flow="${g.id}" onclick="setFlow('${g.id}')">${esc(g.name)}<i>Key ${esc(g.key)}</i></button>`).join('')}</div>
-        <div id="flowOut" style="margin-top:12px"></div>
-      </div>
       ${(isViewer && !myChords.length) ? '' : `
       <div class="card" style="margin-top:22px">
         <h2>マイコード</h2>
@@ -5776,69 +5805,8 @@ function renderInner(){
       </div>`}`;
     view.appendChild(d);
     drawShapes();
-    drawFlow();
     drawMyChords();
   }
-}
-
-// 「響きのきれいなローコードの進行」を1つ選んで、押さえ方を順に並べる
-var flowId = 'c-top';   // 画面を作る前に読まれても困らないよう var にしてある
-var flowTimer = null;   // 続けて鳴らしている間だけ入る
-function curFlow(){ return PRETTY_FLOWS.find(x=>x.id === flowId) || PRETTY_FLOWS[0]; }
-function setFlow(id){
-  stopFlow();
-  flowId = id;
-  document.querySelectorAll('#flowPick .pk').forEach(b=>b.classList.toggle('on', b.dataset.flow === id));
-  drawFlow();
-}
-function drawFlow(){
-  const box = document.getElementById('flowOut');
-  if (!box) return;
-  const g = curFlow();
-  box.innerHTML = `<p class="hint" style="margin:0 0 10px">${esc(g.note)}</p>
-    <div class="btnrow" style="margin-bottom:12px"><button class="act" id="flowPlayBtn" onclick="toggleFlow()">${flowTimer ? '■ 止める' : '▶ 続けて鳴らす'}</button></div>
-    <div class="dgrid">` + g.list.map(([n, f], i)=>`<div class="dcard">
-      <div class="dn">${i + 1}. ${esc(n)}</div>${diagramSVG(f)}
-      <div class="dl">${f.map(x=>x < 0 ? '×' : x).join(' ')}</div>
-      ${sndBtn(f)}
-      ${isViewer ? '' : `<button class="mini" style="margin-top:7px"
-        onclick="keepFlowChord('${g.id}', ${i})">マイコードに入れる</button>`}
-    </div>`).join('') + `</div>`;
-}
-// 1つ2秒ずつ、ジャランと弾いてからもう一度軽く
-const FLOW_SEC = 2;
-function toggleFlow(){
-  if (flowTimer){ stopFlow(); return; }
-  const ctx = gtContext();
-  if (!ctx){ alertShare('この端末では音を鳴らせません'); return; }
-  stopProg(); gtStop();
-  const t = ctx.currentTime + 0.06, list = curFlow().list;
-  list.forEach(([, f], i)=>{
-    gtStrum(ctx, f, t + i * FLOW_SEC, 0.24);
-    gtStrum(ctx, f, t + i * FLOW_SEC + FLOW_SEC / 2, 0.13);
-  });
-  flowTimer = setTimeout(()=>{ flowTimer = null; flowBtn(); }, (list.length * FLOW_SEC + 0.5) * 1000);
-  flowBtn();
-}
-function stopFlow(){
-  if (!flowTimer) return;
-  clearTimeout(flowTimer); flowTimer = null;
-  gtStop(); flowBtn();
-}
-function flowBtn(){
-  const b = document.getElementById('flowPlayBtn'); if (b) b.textContent = flowTimer ? '■ 止める' : '▶ 続けて鳴らす';
-}
-// 押さえ方ごとマイコードに入れる（編集画面の変換候補にも出るようになる）
-function keepFlowChord(id, i){
-  if (isViewer) return;
-  const g = PRETTY_FLOWS.find(x=>x.id === id); if (!g || !g.list[i]) return;
-  const [name, frets] = g.list[i];
-  if (myChords.some(m=>m.name === name && m.frets && m.frets.join(',') === frets.join(','))){
-    alertShare('すでに登録済みです'); return;
-  }
-  myChords.push({name, frets:[...frets], note:g.name + '（Key ' + g.key + '）'});
-  persistMeta(); drawMyChords();
-  alertShare(`${name} をマイコードに入れました`);
 }
 
 /* ============ 8. 操作 ============ */
@@ -8045,12 +8013,18 @@ function drawShapes(){
   if (!box) return;
   const list = pickedShapes();
   const label = pickedName();
-  box.innerHTML = list.length
-    ? `<div class="dgrid">` + list.map((o, i)=>`<div class="dcard"><div class="dn">${esc(label)}</div>
+  const card = (o, i)=>`<div class="dcard"><div class="dn">${esc(label)}</div>
         ${diagramSVG(o.frets)}<div class="dl">${esc(o.label)}</div>
         ${sndBtn(o.frets)}
         ${isViewer?'':`<button class="mini" style="margin-top:7px" onclick="${o.low ? `keepShape(${i})` : `keepChord('${label}')`}">マイコードに入れる</button>`}
-        </div>`).join('') + `</div>`
+        </div>`;
+  // 形が多いので、ローコード・上のフレット・弦を少なくした形 に分けて並べる
+  const part = o=>o.few ? 2 : Math.max(...o.frets) <= LOW_TOP || o.frets.includes(0) ? 0 : 1;
+  box.innerHTML = list.length
+    ? ['ローコード', '上のフレットの形', '弦を少なくした形（カッティングやアルペジオに）'].map((h, k)=>{
+        const html = list.map((o, i)=>part(o) === k ? card(o, i) : '').join('');
+        return html ? `<div class="hint" style="margin:${k ? 16 : 0}px 0 8px;font-weight:700">${h}</div><div class="dgrid">${html}</div>` : '';
+      }).join('')
     : `<p class="empty">この組み合わせの形はまだ入っていません。</p>`;
 }
 
@@ -8473,7 +8447,43 @@ function voicingFor(c, style){
 /* ---- 進行のタブの画面 ---- */
 var progRoot = 0, progMode = 'major', progId = 'royal', progStyle = 'A', progBpm = 80, progPlay = 'strum';
 var progOn = false, progTimer = null, progNext = 0, progIdx = 0, progBeat = 0, progList = [];
-function curProg(){ return PROGRESSIONS.find(p=>p.id === progId) || PROGRESSIONS[0]; }
+function curProg(){ return PROGRESSIONS.find(p=>p.id === progId) || FLOW_PROGS.find(p=>p.id === progId) || PROGRESSIONS[0]; }
+// 響きのきれいなローコードの進行も、ほかの進行と同じように扱う（2027-01-01 コードのタブから移した）
+//   home … 元のキーの主音。このキーのときだけ、進行に合わせて選んだ押さえ方をそのまま使う
+const FLOW_PROGS = PRETTY_FLOWS.map(g=>({id: g.id, mode: /m$/.test(g.key) ? 'minor' : 'major', name: g.name, note: g.note,
+  flow: g.list, key: g.key, home: pc(g.key.replace(/m$/, ''))}));
+const FLOW_DEG = {major:['I','#I','II','#II','III','IV','#IV','V','bVI','VI','bVII','VII'],
+  minor:['I','bII','II','bIII','III','IV','#IV','V','bVI','VI','bVII','VII']};
+function flowChords(p, root){
+  const n = (root - p.home + 12) % 12, flat = progUsesFlat(root, p.mode);
+  return p.flow.map(([nm, frets])=>{
+    const name = n ? transposeChord(nm, n, flat) : nm, sp = splitChord(name), r = pc(sp.root), bs = slashBass(name);
+    const deg = x=>FLOW_DEG[p.mode][(x - root + 12) % 12];
+    return {deg: degLabel(deg(r) + qualLabel(sp.qual)) + (bs != null ? '/' + degLabel(deg(bs)) : ''), semi: (r - root + 12) % 12,
+      q: sp.qual, beats: 4, rootPc: r, rootSharp: SHARP[r], name, bass: bs, own: n ? null : frets};
+  });
+}
+function progVoicing(c){
+  if (c.own && progStyle !== 'C') return {frets: c.own, how: '響きのきれいな形'};
+  if (c.bass != null && c.bass !== c.rootPc){
+    const list = allShapes(c.rootSharp, c.q, c.bass), o = (progStyle === 'C' && list.find(x=>!x.frets.includes(0))) || list[0];
+    if (o) return {frets: o.frets, how: o.label};
+  }
+  const v = voicingFor(c, progStyle); if (v) return v;
+  const list = allShapes(c.rootSharp, c.q), o = (progStyle === 'C' && list.find(x=>!x.frets.includes(0))) || list[0];
+  return o ? {frets: o.frets, how: o.label} : null;
+}
+// 進行の押さえ方を、形ごとマイコードに入れる（編集画面の変換候補にも出るようになる）
+function keepProgChord(i){
+  if (isViewer) return;
+  const c = progList[i]; if (!c || !c.v) return;
+  if (myChords.some(m=>m.name === c.name && m.frets && m.frets.join(',') === c.v.frets.join(','))){
+    alertShare('すでに登録済みです'); return;
+  }
+  myChords.push({name: c.name, frets: [...c.v.frets], note: curProg().name + '（Key ' + progKeyName() + '）'});
+  persistMeta(); drawMyChords();
+  alertShare(`${c.name} をマイコードに入れました`);
+}
 function progKeyName(){
   const p = curProg(), flat = progUsesFlat(progRoot, p.mode);
   return ((flat && FLATNAME[progRoot]) ? FLATNAME[progRoot] : SHARP[progRoot]) + (p.mode === 'minor' ? 'm' : '');
@@ -8497,10 +8507,14 @@ function renderProg(view, hdr){
     <div class="picker">${PROGRESSIONS.filter(x=>x.mode === 'major').map(x=>chip(x.id === progId, `setProg('${x.id}')`, esc(x.name))).join('')}</div>
     <div class="secthead" style="margin-top:10px">進行（短調）</div>
     <div class="picker">${PROGRESSIONS.filter(x=>x.mode === 'minor').map(x=>chip(x.id === progId, `setProg('${x.id}')`, esc(x.name))).join('')}</div>
+    <div class="secthead" style="margin-top:10px">響きのきれいなローコードの進行（選ぶと、いちばんきれいに響くキーに変わります）</div>
+    <div class="picker" id="flowPick">${FLOW_PROGS.map(x=>chip(x.id === progId, `setProg('${x.id}')`, `${esc(x.name)}<i>Key ${esc(x.key)}</i>`)).join('')}</div>
     <div class="card" style="margin-top:18px">
       <h2>${esc(p.name)}　<span style="font-size:.85rem;color:var(--fg-dim)">Key ${esc(progKeyName())}</span></h2>
       <p class="sub" id="progDegrees"></p>
       <p class="hint" style="margin:4px 0 10px">${esc(p.note)}</p>
+      ${p.flow && p.home !== progRoot ? `<p class="hint" id="flowHome" style="margin:0 0 10px">元は Key ${esc(p.key)} 用の進行です。キーを変えたので、押さえ方は上の A・B・C に合わせて選び直しています（説明の音名は Key ${esc(p.key)} のときのもの）。
+        <button class="mini" onclick="setProgRoot(${p.home})">Key ${esc(p.key)} に戻す</button></p>` : ''}
       <div class="btnrow" style="align-items:center;flex-wrap:wrap;gap:8px">
         <button class="act" id="progPlayBtn" onclick="toggleProg()">${progOn ? '■ 止める' : '▶ ループ再生'}</button>
         <span class="picker" style="display:inline-flex;margin:0">
@@ -8529,11 +8543,11 @@ function progCard(c, i, v){
     <div class="dn">${esc(c.name)}</div>
     ${v ? diagramSVG(v.frets) : '<p class="hint">形がありません</p>'}
     <div class="dl">${v ? esc(v.how) : ''}${c.beats !== 4 ? ` · ${c.beats}拍` : ''}</div>${ring}
-    ${v ? sndBtn(v.frets) : ''}</div>`;
+    ${v ? sndBtn(v.frets) : ''}${v && i != null && !isViewer && curProg().flow ? `<button class="mini" style="margin-top:7px" onclick="keepProgChord(${i})">マイコードに入れる</button>` : ''}</div>`;
 }
 function drawProg(){
   const p = curProg();
-  progList = progChords(p, progRoot).map(c=>({...c, v: voicingFor(c, progStyle)}));
+  progList = (p.flow ? flowChords(p, progRoot) : progChords(p, progRoot)).map(c=>({...c, v: p.flow ? progVoicing(c) : voicingFor(c, progStyle)}));
   const deg = document.getElementById('progDegrees');
   if (deg) deg.innerHTML = progList.map(c=>`<b>${esc(degLabel(c.deg))}</b>`).join(' → ');
   const out = document.getElementById('progOut');
@@ -8551,7 +8565,7 @@ function drawProg(){
 }
 function setProgRoot(i){ progRoot = i; progRedraw(); }
 function setProgStyle(s){ progStyle = s; progRedraw(); }
-function setProg(id){ progId = id; progIdx = 0; progBeat = 0; progScale = null; progRedraw(); }
+function setProg(id){ progId = id; const p = curProg(); if (p.flow) progRoot = p.home; progIdx = 0; progBeat = 0; progScale = null; progRedraw(); }
 function setProgPlay(m){ progPlay = m; progRedraw(); }
 function setProgBpm(v){ progBpm = Math.max(50, Math.min(160, parseInt(v, 10) || 80));
   const o = document.getElementById('progBpmOut'); if (o) o.textContent = progBpm; drawTapBpm(); }
@@ -8613,7 +8627,6 @@ function startProg(){
   const b = document.getElementById('progPlayBtn'); if (b) b.textContent = '■ 止める';
 }
 function stopProg(){
-  stopFlow();
   if (!progOn) return;
   progOn = false;
   if (progTimer) clearInterval(progTimer); progTimer = null;
@@ -8754,7 +8767,8 @@ function scaleMarkChord(i){
   const c = progList[i], now = document.getElementById('scaleNow');
   let pcs = [];
   if (c && i >= 0){
-    const tones = CHORD_TONES[c.q] || CHORD_TONES[''];
+    const gt = GUESS_TYPES.find(x=>x.q === c.q);
+    const tones = CHORD_TONES[c.q] || (gt ? [...gt.need, ...gt.opt] : CHORD_TONES['']);
     pcs = tones.map(t=>(c.rootPc + t) % 12);
   }
   document.querySelectorAll('#scaleBoard .sd').forEach(el=>{

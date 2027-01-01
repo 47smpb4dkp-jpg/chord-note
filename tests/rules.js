@@ -747,30 +747,43 @@ function check(group, name, pass, detail){
       if (f.length!==6 || !isChordName(normTok(n)) || !t || on[0]!==low || !t.need.every(x=>iv.includes(x))
         || !iv.every((x,i)=>i===0 || [...t.need,...t.opt].includes(x)) || Math.max(...f)>4 || fingersNeeded(f)>4) o.bad.push(g.id+' '+n);
     }));
+    const pk=[progId,progRoot,progStyle,progPlay]; progStyle='A';
     myChords=[]; openSong=null; editing=null; tab='ch'; render();
+    o.chGone = !document.getElementById('flowPick') && !/響きのきれいなローコードの進行/.test(document.getElementById('view').textContent);
+    tab='prog'; render();
     o.old = /渡部|watanabe/.test(document.documentElement.innerHTML);
     o.btns = document.querySelectorAll('#flowPick .pk').length;
-    const names=()=>[...document.querySelectorAll('#flowOut .dn')].map(e=>e.textContent).join(' ');
-    o.first = names(); setFlow('am-line'); o.second = names();
-    o.on = [...document.querySelectorAll('#flowPick .pk.on')].map(e=>e.dataset.flow).join();
-    // 続けて鳴らす → もう一度押すと止まる → ほかの画面へ移っても止まる
-    toggleFlow(); o.play = !!flowTimer && gtLive.length>0 && /止める/.test(document.getElementById('flowPlayBtn').textContent);
-    toggleFlow(); o.stop = !flowTimer && gtLive.length===0 && /続けて/.test(document.getElementById('flowPlayBtn').textContent);
-    toggleFlow(); go('list'); o.stopTab = !flowTimer && gtLive.length===0; go('ch');
-    setFlow('c-top'); keepFlowChord('c-top',0); keepFlowChord('c-top',0);
+    const names=()=>[...document.querySelectorAll('#progOut .dn')].map(e=>e.textContent).join(' ');
+    setProg('c-top'); o.first = names(); setProg('am-line'); o.second = names();
+    o.on = [...document.querySelectorAll('#flowPick .pk.on')].map(e=>e.textContent).join();
+    o.head = progKeyName()+' '+document.getElementById('progDegrees').textContent;
+    // ループ再生 → もう一度押すと止まる → ほかの画面へ移っても止まる
+    const wait=ms=>new Promise(r=>setTimeout(r,ms)), btn=()=>document.getElementById('progPlayBtn').textContent;
+    toggleProg(); await wait(200); o.play = progOn && gtLive.length>0 && /止める/.test(btn());
+    toggleProg(); o.stop = !progOn && gtLive.length===0 && /ループ/.test(btn());
+    toggleProg(); await wait(150); go('list'); o.stopTab = !progOn && gtLive.length===0; go('prog');
+    // 元のキーでは選んだ押さえ方のまま、キーを変えると名前も形も付いてくる。どのキー・型でも形が出て、名前どおりの音だけ
+    setProg('c-top'); o.own = progList.every((c,i)=>c.v.frets.join()===PRETTY_FLOWS[0].list[i][1].join());
+    setProgRoot(2); o.up = names(); o.back = !!document.getElementById('flowHome'); setProgRoot(0); o.back2 = !document.getElementById('flowHome');
+    o.none=[]; FLOW_PROGS.forEach(x=>{ for (let k=0;k<12;k++) ['A','B','C'].forEach(st=>{ progStyle=st; flowChords(x,k).forEach(c=>{
+      const v=progVoicing(c), on=v&&v.frets.map((f,i)=>f<0?null:(OPEN[i]+f)%12).filter(z=>z!=null);
+      if (!v || on[0]!==(c.bass==null?c.rootPc:c.bass) || !isChordName(normTok(c.name))) o.none.push(x.id+' '+k+st+' '+c.name); }); }); }); progStyle='A';
+    setProg('c-top'); keepProgChord(0); keepProgChord(0);
     o.mine = JSON.stringify(myChords.map(m=>[m.name,m.frets]));
     showChord('Cadd9'); o.popFirst=(document.querySelector('#popGrid .dl')||{}).textContent; closePop();
     myChords=[];
     showChord('G/B'); o.slash=(document.querySelector('#popGrid .dl')||{}).textContent; closePop();
     o.tension = ['Bm7(9,11)','Bb(9,#11)','Gm7(11,13)'].map(n=>isChordName(n));
     o.tensionLine = lineKind('Bm7(9,11)   Gm7(11,13)');
-    go('list');
+    [progId,progRoot,progStyle,progPlay]=pk; go('list');
     return o;
   });
   check('V','進行の押さえ方は、どれもコード名どおりの音が鳴り、4フレットまで・指4本まで', vv.count>=12 && vv.keys>=9 && vv.bad.length===0, vv.count+' '+vv.keys+' '+vv.bad.join('、'));
   check('V','記事から写した一覧と出典の表示は残っていない', !vv.old);
-  check('V','進行のボタンが並び、選ぶと中身とボタンの印が変わる', vv.btns===vv.count && /^1\. Cadd9 2\. G\/B/.test(vv.first) && /^1\. Am 2\. AmM7/.test(vv.second) && vv.on==='am-line', JSON.stringify([vv.btns,vv.first,vv.second,vv.on]));
-  check('V','「続けて鳴らす」で鳴り、もう一度押すか画面を移ると止まる', vv.play && vv.stop && vv.stopTab, JSON.stringify([vv.play,vv.stop,vv.stopTab]));
+  check('V','進行のボタンが並び、選ぶと中身とボタンの印が変わる', vv.btns===vv.count && /^Cadd9 G\/B/.test(vv.first) && /^Am AmM7/.test(vv.second) && /^影が伸びるように/.test(vv.on) && /^Am Ⅰm → ⅠmM7/.test(vv.head), JSON.stringify([vv.btns,vv.first,vv.second,vv.on,vv.head]));
+  check('V','この進行は「進行」のタブの中だけにある（コードのタブからは移した）', vv.chGone);
+  check('V','元のキーでは選んだ押さえ方のまま。キーを変えると名前も形も付いてきて、元のキーに戻せる', vv.own && /^Dadd9 A\/C# Bm7 Gadd9/.test(vv.up) && vv.back && vv.back2 && vv.none.length===0, JSON.stringify([vv.own,vv.up,vv.back,vv.back2,vv.none.slice(0,8)]));
+  check('V','ループ再生で鳴り、もう一度押すか画面を移ると止まる', vv.play && vv.stop && vv.stopTab, JSON.stringify([vv.play,vv.stop,vv.stopTab]));
   check('V','「マイコードに入れる」で押さえ方ごと入る・二重には入らない', vv.mine==='[["Cadd9",[-1,3,2,0,3,3]]]', vv.mine);
   check('V','譜面でコード名を押すと、自分の押さえ方が先。G/B はきれいな形が先に出る', vv.popFirst==='自分の押さえ方' && vv.slash==='響きのきれいな形', vv.popFirst+' / '+vv.slash);
   check('V','Bm7(9,11) のようにテンションを並べた書き方もコードとして読む', vv.tension.every(Boolean) && vv.tensionLine==='chord', JSON.stringify(vv.tension)+' '+vv.tensionLine);
@@ -834,8 +847,8 @@ function check(group, name, pass, detail){
           go('list'); o.stoppedByTab = !progOn; } catch(e){ o.loopErr = e.message; }
     // コード表のカードにも「♪ 鳴らす」
     tab='ch'; render(); drawMyChords();
-    o.chSnd = document.querySelectorAll('#shapeOut button, #flowOut button').length>0 &&
-      [...document.querySelectorAll('#flowOut button')].some(b=>/鳴らす/.test(b.textContent));
+    o.chSnd = document.querySelectorAll('#shapeOut button').length>0 &&
+      [...document.querySelectorAll('#shapeOut button')].some(b=>/鳴らす/.test(b.textContent));
     showChord('Am'); o.popSnd = [...document.querySelectorAll('#popGrid button')].some(b=>/鳴らす/.test(b.textContent)); closePop();
     progRoot=0; progId='royal'; progStyle='A'; tab='list'; render();
     return o;
@@ -1212,6 +1225,24 @@ function check(group, name, pass, detail){
     go('list');
     return o;
   });
+  const mo = await p.evaluate(()=>{
+    const o={bad:[], few:[]}, OPEN=[4,9,2,7,11,4], str=f=>f.map(x=>x<0?'x':x).join('');
+    ROOTS.forEach(r=>{ Object.keys(MORE_FORMS).forEach(q=>moreShapes(r,q).forEach(s=>{
+        const t=GUESS_TYPES.find(x=>x.q===q), iv=s.frets.map((f,i)=>f<0?null:(OPEN[i]+f-pc(r)+24)%12).filter(x=>x!=null);
+        if (!t.need.every(x=>iv.includes(x)) || !iv.every(x=>[...t.need,...t.opt].includes(x)) || !playableShape(s.frets) || (!s.label.startsWith('高い') && iv[0]!==0)) o.bad.push(r+q+' '+str(s.frets)); }));
+      [['',7],['m',5],['7',7],['m7',6],['maj7',5]].forEach(([q,n])=>{ const c=allShapes(r,q).length; if (c<n) o.few.push(r+q+':'+c); }); });
+    const has=(r,q,f)=>allShapes(r,q).some(s=>str(s.frets)===f);
+    o.known=[['G','','320033'],['D','','x54232'],['A','','54222x'],['C','','xxx553'],['A','7','x02223'],['G','7','3x343x'],['D','7','x5453x'],['E','7','022130'],['G','maj7','3x443x'],['D','maj7','x54222'],
+      ['A','m7','x02213'],['G','m7','3x333x'],['B','m7','x20202'],['D','add9','x5425x'],['C','9','x32333'],['F','maj7','102210']].filter(a=>!has(...a)).map(a=>a.join(' '));
+    openSong=null; editing=null; tab='ch'; pickRoot='G'; pickQual='7'; render();
+    o.heads=[...document.querySelectorAll('#shapeOut .hint')].length; o.cards=document.querySelectorAll('#shapeOut .dcard').length===allShapes('G','7').length;
+    const keep=myChords; myChords=[]; const cs=[...document.querySelectorAll('#shapeOut .dcard')], c=cs.find(x=>/隣の弦を飛ばす/.test(x.textContent));
+    [...c.querySelectorAll('button')].find(b=>/マイコード/.test(b.textContent)).click(); o.mine=JSON.stringify(myChords.map(m=>[m.name,m.frets]));
+    myChords=keep; pickRoot='C'; pickQual=''; go('list'); return o;
+  });
+  check('Z','よく使うコードの別の押さえ方は、どのルートでも名前どおりの音で、指4本までで押さえられる', mo.bad.length===0 && mo.few.length===0, JSON.stringify([mo.bad.slice(0,8), mo.few]));
+  check('Z','定番の形（G の 320033、A7 の x02223、GM7 の 3x443x など）が出る', mo.known.length===0, mo.known.join('、'));
+  check('Z','コード表は3つに分けて並び、選んだ形のままマイコードに入る', mo.heads===3 && mo.cards && mo.mine==='[["G7",[3,-1,3,4,3,-1]]]', JSON.stringify([mo.heads,mo.cards,mo.mine]));
   const lk = await p.evaluate(()=>{
     const o={trip:[], few:[], noSlash:[], badSlash:[]}, OPEN=[4,9,2,7,11,4];
     const keep=myChords; myChords=[];
