@@ -143,7 +143,7 @@ function check(group, name, pass, detail){
   check('D','新規登録でも同じ：自分用キーを選んでもカポは0のまま。カポ2・原曲キーが保存される', nd.k0==='A' && nd.c0===0 && nd.key==='A' && nd.capo===2 && nd.orig==='C' && /^G\s+Am7\s+C\s+G/.test(nd.text), JSON.stringify(nd));
   const T_HARU='Bm      G       A       D\nあさのひかり\nBm      G       A       F#m\nよるのひかり\nG       A       Bm      Bm\nきみがわらう';
   await setup(T_HARU,{key:'E♭',capo:1});
-  const ez=await p.evaluate(()=>{ openEditCapoPick(); const r=[...document.querySelectorAll('#popGrid .pk')].map((x,i)=>x.classList.contains('easy')?i:-1).filter(i=>i>=0); closePop(); return r; });
+  const ez=await p.evaluate(()=>{ openEditCapoPick(); const r=[...document.querySelectorAll('#popGrid .pk')].map((x,i)=>x.classList.contains('easy')?+/pickEditCapo\((-?\d+)/.exec(x.getAttribute('onclick'))[1]:-9).filter(i=>i>-9); closePop(); return r; });
   check('D','押さえやすい印は曲のコードで決まる（Em の形になるカポ8 に付き、カポ0＝E♭ には付かない）', ez.includes(8) && !ez.includes(0), ez.join(','));
 
   console.log('\n【D2】読み込んだ曲は、原曲キー未設定・カポ0（2026-12-19 追加）');
@@ -1341,6 +1341,33 @@ function check(group, name, pass, detail){
   check('Z','コードを入れるボタンと、行の左の切り替えボタンも効く', pk.put && pk.mark, JSON.stringify([pk.put,pk.mark]));
   check('Z','「直して一覧に戻る」を押すまで一覧の曲は変わらず、「直さずに戻る」で元のまま', pk.kept && pk.no);
   check('Z','直した曲名・キー・カポ・原曲キー・ジャンルが、取り込んだ曲に入る', pk.in);
+
+  console.log('\n【Z】歌う高さを選ぶ・カポ −1／−2（2027-01-02 追加）');
+  const hi = await p.evaluate(()=>{
+    const o={}, $=i=>document.getElementById(i), T='G  C  D  G\nあさのひかり\nEm  C  D  G\nのなかで';
+    const mk=x=>{ songs=[Object.assign({id:'a',title:'t',artist:'',folder:'A',bpm:100,barsPerLine:8,transpose:0,plays:0,v:2,sv:2,capoBase:'play',text:T},x)]; openSong=null; editing=null; openSongView('a'); return songs[0]; };
+    const chords=()=>[...document.querySelectorAll('#sheet .sc.c')].map(x=>x.textContent.trim()).join(' ');
+    const steps=()=>[...document.querySelectorAll('.stepb')].map(x=>x.querySelector('b').textContent+x.dataset.capo);
+    let s=mk({key:'B♭',capo:3,origKey:'B♭'}); openPitchPick('song'); o.steps=steps(); const c0=chords();
+    document.querySelector('.stepb[data-capo="0"]').click(); o.low=[ringKeyOf(s),s.capo,ownKeyOf(s),origDiffText(s),chords()===c0].join();
+    s=mk({key:'A♭',capo:1,origKey:'F'}); openPitchPick('song'); o.neg=steps().filter(x=>/同じ/.test(x)).join();
+    s=mk({key:'G',capo:0,origKey:''}); openPitchPick('song'); o.none=steps().filter(x=>/同じ/.test(x)).join(); closePop();
+    s=mk({key:'G',capo:0,origKey:'F♯'}); const c1=chords(); openCapo(); o.list=[...document.querySelectorAll('.capor .cn')].slice(0,4).map(x=>x.textContent).join(); pickCapo(-1);
+    o.m1=[ringKeyOf(s),s.capo,chords()===c1,$('popName').textContent].join();
+    openNoTune('song'); o.cards=[...document.querySelectorAll('.keyask b')].map(x=>x.textContent).join(); o.sub=[...document.querySelectorAll('.asksub')].map(x=>x.textContent).join(); o.last=[...document.querySelectorAll('.keyask i')].pop().textContent;
+    document.querySelector('.keyask').click(); o.same=[ringKeyOf(s),s.capo,ownKeyOf(s),chords().split(' ').slice(0,3).join(' ')].join();
+    s=mk({key:'G',capo:0}); editSong('a'); pickEditCapo(-2); closePop(); saveEdit(); s=songs[0]; const q=parseSheet(songToMd(s));
+    o.ed=[s.capo,ringKeyOf(s),s.text.split('\n')[0],q.infoCapo,q.infoKey].join();
+    o.range=[clampCapo(-5),clampCapo(20),clampCapo('-1'),clampCapo('')].join();
+    closePop(); songs=[]; openSong=null; editing=null; go('list'); return o;
+  });
+  check('Z','原曲 B♭・G の形：高い順に並び、「原曲と同じ」はカポ3', hi.steps.includes('原曲と同じ高さ3') && hi.steps.includes('半音 低く2') && hi.steps.includes('1音半 低く0') && hi.steps.includes('半音 高く4') && hi.steps.indexOf('半音 高く4')<hi.steps.indexOf('半音 低く2'), hi.steps.join());
+  check('Z','段を選ぶとカポが決まり、コードは同じで鳴るキーが動く', hi.low==='G,0,G,原曲より1音半低い,true', hi.low);
+  check('Z','原曲がカポなしより低いときは、−2 の段が「原曲と同じ」。原曲キーが空なら今とくらべる', hi.neg==='原曲と同じ高さ-2' && hi.none==='今と同じ高さ0', hi.neg+' / '+hi.none);
+  check('Z','カポの一覧に −2・−1 があり、選ぶとコードはそのままで鳴るキーが下がる', hi.list==='カポ −2,カポ −1,カポなし,カポ 1' && hi.m1==='F♯,-1,true,カポ −1にしました', hi.list+' / '+hi.m1);
+  check('Z','チューニングを変えずに弾く：カポ2で E・カポ4で D・カポなしで G', /カポ 2 で E の形/.test(hi.cards) && /カポ 4 で D の形/.test(hi.cards) && /カポなしで G の形$/.test(hi.cards) && /^原曲と同じ高さで弾く/.test(hi.sub) && hi.last==='鳴るのは G。原曲より半音高い', hi.cards+' / '+hi.sub+' / '+hi.last);
+  check('Z','選ぶと鳴るキーは同じで、コードがその形になる', hi.same==='F♯,2,E,E A B', hi.same);
+  check('Z','編集でも −2 を選べて、保存・書き出し・読み直しで残る。範囲は −2〜12', hi.ed==='-2,F,G  C  D  G,-2,F' && hi.range==='-2,12,-1,0', hi.ed+' / '+hi.range);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);

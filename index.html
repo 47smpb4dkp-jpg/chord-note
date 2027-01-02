@@ -419,8 +419,20 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .keyeq .field{margin-bottom:0;min-width:0}
 .keyeq label{display:flex;align-items:center;height:22px;margin-bottom:5px;white-space:nowrap}
 .keyeq .op{font-size:1.05rem;color:var(--fg-dim);padding-bottom:16px}
-.pkbig.calc{border-style:dashed;background:transparent;cursor:default}
-.pkbig.calc:hover{border-color:var(--line)}
+.pkbig.calc{border-style:dashed;background:transparent}
+.stepnote{margin:0 0 10px;padding:9px 12px;border-radius:8px;background:var(--accent-soft);font-size:.84rem}
+.stepnote b{color:var(--accent)}
+.steps{display:flex;flex-direction:column;gap:5px;max-height:56vh;overflow-y:auto;position:relative}
+.stepb{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto;text-align:left;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;padding:5px 13px;font:inherit;font-family:var(--font-ja);color:var(--fg);cursor:pointer;line-height:1.35}
+.stepb:hover{border-color:var(--accent)}
+.stepb.on{border:2px solid var(--accent);background:var(--accent-soft)}
+.stepb b{display:block;font-size:.92rem}
+.stepb i{display:block;font-style:normal;font-weight:400;font-size:.7rem;color:var(--fg-dim)}
+.stepb em{font-style:normal;font-weight:700;color:var(--accent);white-space:nowrap;text-align:right}
+.asksub{margin:14px 0 0;font-size:.8rem;font-weight:700;color:var(--fg-dim)}
+.asksub:first-child{margin-top:0}
+#pop .keyask + .asksub{margin-top:18px}
 .keyask{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;
   padding:11px 14px;margin-top:10px;font:inherit;font-family:var(--font-ja);color:var(--fg);cursor:pointer;line-height:1.45}
 .keyask:hover,.keyask:first-of-type{border-color:var(--accent)}
@@ -1176,9 +1188,9 @@ function parseSheet(text, opts){
         else if (k === 'artist') out.artist = v;
         else if (k === 'key'){ out.key = normTok(v); out.infoKey = v; }
         else if (k === 'origkey') out.origKey = v;
-        else if (k === 'capo') out.capo = out.infoCapo = Math.max(0, Math.min(12, parseInt(v, 10) || 0));
+        else if (k === 'capo') out.capo = out.infoCapo = clampCapo(v);
         // 何カポ用の文字か。sheetcapo は V261219-01 が書き出した名前
-        else if (k === 'textcapo' || k === 'sheetcapo') out.textCapo = Math.max(0, Math.min(12, parseInt(v, 10) || 0));
+        else if (k === 'textcapo' || k === 'sheetcapo') out.textCapo = clampCapo(v);
         else if (k === 'bpm') out.bpm = parseInt(v, 10) || null;
         else if (k === 'folder') out.folder = v;
         else if (k === 'version') out.vname = v;
@@ -1301,6 +1313,13 @@ function viewShiftOf(s){
   const written = capoBaseOf(s) === 'sound' ? 0 : textCapoOf(s);
   return (s.transpose || 0) + (written - (s.capo || 0));
 }
+
+// カポの範囲。−1・−2 は半音下げ・1音下げチューニングのこと
+const CAPO_MIN = -2;
+function clampCapo(v){ return Math.max(CAPO_MIN, Math.min(12, parseInt(v, 10) || 0)); }
+function capoNum(n){ n = parseInt(n, 10) || 0; return n < 0 ? '−' + (-n) : String(n); }
+function capoName(n){ return n ? 'カポ ' + capoNum(n) : 'カポなし'; }
+function tuneWord(n){ return n === -1 ? '半音下げ' : '1音下げ'; }
 
 // キー名（Em / B♭ など）を n 半音ずらす。マイナーの m は残す
 function shiftKey(k, n){
@@ -1648,7 +1667,7 @@ function hasKey(s){ return !!(s && String(s.key||'').trim()); }
 function needKeyFirst(){ alertShare('先に自分用キーを選んでください'); }
 function capoBtnLabel(s){
   const n = parseInt(s.capo,10) || 0;
-  return (n===0 ? 'カポなし' : 'カポ ' + n) + `<i>${hasKey(s) ? '押して選ぶ' : '自分用キーが先'}</i>`;
+  return capoName(n) + `<i>${hasKey(s) ? (n < 0 ? tuneWord(n) : '押して選ぶ') : '自分用キーが先'}</i>`;
 }
 function baseBtnLabel(s){
   return capoBaseOf(s) === 'play'
@@ -1664,7 +1683,7 @@ function toggleCapoBase(){
 function keyBtnLabel(s){
   return hasKey(s) ? esc(ownKeyOf(s)) + '<i>押さえる形</i>' : '未設定<i>押して選ぶ</i>';
 }
-function soundBoxLabel(s){ return (hasKey(s) ? esc(ringKeyOf(s)) : '—') + '<i>自動で出ます</i>'; }
+function soundBoxLabel(s){ return (hasKey(s) ? esc(ringKeyOf(s)) : '—') + `<i>${hasKey(s) ? '高さを選ぶ' : '自動で出ます'}</i>`; }
 function origBtnLabel(s){
   const o = origKeyOf(s);
   return o ? esc(o) + `<i>${hasKey(s) ? origDiffText(s) : 'メモ'}</i>` : '未設定<i>空でもよい</i>';
@@ -1684,8 +1703,9 @@ function keyNoteHtml(s){
   const n = parseInt(s.capo,10) || 0, own = ownKeyOf(s);
   // 編集の文字は、曲の画面でカポを動かした曲や「鳴る音」で見せている曲では、押さえる形と違う
   const text = niceKey(s, shiftKey(s.key, capoBaseOf(s) === 'play' ? -textCapoOf(s) : 0));
-  return p(`<b>${esc(own)}</b> の形を${n ? 'カポ ' + n : 'カポなし'}で弾いて、<b>${esc(ringKeyOf(s))}</b> で鳴ります。${
-    sameKeyName(text, own) ? '' : `下のコード譜の文字は <b>${esc(text)}</b> で書いてあります。`}`);
+  return p(`<b>${esc(own)}</b> の形を${n < 0 ? tuneWord(n) + 'チューニング（' + capoName(n) + '）' : capoName(n)}で弾いて、<b>${esc(ringKeyOf(s))}</b> で鳴ります。${
+    sameKeyName(text, own) ? '' : `下のコード譜の文字は <b>${esc(text)}</b> で書いてあります。`}`)
+    + (n < 0 ? '<button class="mini" style="margin-top:7px" onclick="openNoTune(\'edit\')">チューニングを変えずに弾く</button>' : '');
 }
 // 情報欄（ジャンル／BPM／キー／カポ／♯♭）。曲の編集と新規登録で共通
 function editInfoRow(s){
@@ -1698,7 +1718,7 @@ function editInfoRow(s){
         <button class="pkbig" id="capoBtn" onclick="openEditCapoPick()">${capoBtnLabel(s)}</button></div>
       <span class="op">＝</span>
       <div class="field"><label>鳴るキー</label>
-        <div class="pkbig calc" id="soundBox">${soundBoxLabel(s)}</div></div>
+        <button class="pkbig calc" id="soundBox" onclick="openPitchPick('edit')">${soundBoxLabel(s)}</button></div>
     </div>
     <div class="erow">
       <div class="field"><label>原曲キー</label>
@@ -1866,6 +1886,10 @@ const HELP = {
     <p><b>カポ</b>…付ける位置です。変えるときに、<b>鳴る音はそのまま</b>（押さえるコードが変わる）か、
       <b>コードはそのまま</b>（歌う高さが変わる）かを選べます。</p>
     <p><b>鳴るキー</b>…実際に聞こえるキーです。自動で出ます。G の形をカポ2で弾けば A です。</p>
+    <p><b>歌う高さを選ぶ</b>…「鳴るキー」か、カポの窓の「歌う高さで選ぶ」を押します。「半音 低く」「1音 低く」などから選ぶと、
+      カポの位置が決まります。押さえるコードは変わりません。</p>
+    <p><b>カポ −1・−2</b>…ギターを半音・1音 低くチューニングして弾く曲のためのものです。選ぶと、コードはそのままで鳴るキーが下がります。
+      <b>チューニングを変えずに弾く</b>を押すと、ふつうのチューニングのまま弾ける形を選べます。</p>
     <p><b>原曲キー</b>…もとの歌手が歌っているキーのメモです。空でも構いません。変えてもコードやカポは動かず、
       原曲よりどれだけ高いか低いかが出ます。</p>
     <p><b>分けてある理由</b>…女性の曲を男性が低くして歌うときなど、原曲と自分のキーが違うことはよくあります。
@@ -2067,13 +2091,14 @@ function openEditCapoPick(){
   }
   const ta = curEditText(), marks = easyCapoMarks(s, ta ? ta.value : s.text);
   const chip = n => {
-    const pl = niceKey(s, shiftKey(soundKeyOf(s), -n));
+    const pl = capoShapeAt(s, n);
     return `<button class="pk${n===(s.capo||0)?' on':''}${marks[n]?' easy':''}"
-      onclick="pickEditCapo(${n})">${n===0?'なし':n}<i>${esc(pl||'')}</i></button>`;
+      onclick="pickEditCapo(${n})">${n===0?'なし':capoNum(n)}<i>${n < 0 ? tuneWord(n) + ' ' : ''}${esc(pl||'')}</i></button>`;
   };
   popPick('カポを選ぶ', '位置を選ぶと、音とコードのどちらをそのままにするかを聞きます。',
-    `<div class="picker kp"><span class="kprow">${[0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
-     <p class="hint">小さい字は、いまの鳴る音（${esc(ringKeyOf(s))}）を変えずに弾くときの形です。枠の色が付いているのが押さえやすい形です。</p>`);
+    capoTopHtml(s, 'edit') + `<div class="picker kp"><span class="kprow">${[-2,-1,0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
+     <p class="hint">小さい字は弾くときの形です。1〜12 は、いまの鳴る音（${esc(ringKeyOf(s))}）を変えない形です。枠の色が付いているのが押さえやすい形です。
+       −1・−2 は、ギターを半音・1音 低くチューニングして弾く曲のためのものです。</p>`);
 }
 // コードの並びだけで見る。「Key: F」などの行は鳴る音のことが多く、譜面の形とは限らないので使わない
 function textKeyOf(text, accWant){
@@ -2125,9 +2150,85 @@ function shapePreview(s, text, n, key){
 function askCard(title, chords, note, js){
   return `<button class="keyask" onclick="${js}"><b>${title}</b><span class="kc">${esc(chords)}</span><i>${note}</i></button>`;
 }
+/* ---- 歌う高さを選ぶ・カポ −1／−2（2027-01-02 三好さんと見本を見て決めた形） ----
+   カポ −1・−2 は、ギターを半音・1音 低くチューニングして弾く曲。数え方はカポと同じで、鳴るキーがその分だけ低い。
+   v は 'edit'（編集画面）か 'song'（曲の画面）。どちらで開いても同じ窓を出す */
+function pitchOn(v){
+  if (v === 'song'){
+    const s = songs.find(x=>x.id===openSong);
+    return s && {s, text: s.text || '', sound: 'setCapo', shape: 'setCapoKeepShape'};
+  }
+  const s = curEdit(), ta = curEditText();
+  return s && {s, text: ta ? ta.value : s.text || '', sound: 'setEditCapo', shape: 'setEditCapoKeepShape'};
+}
+// カポ n を選んだときの形。−1・−2 は、カポなし（か −1・−2）からならコードを変えないので、今の形のまま
+function capoShapeAt(s, n){
+  return n < 0 && (parseInt(s.capo,10) || 0) <= 0 ? ownKeyOf(s) : niceKey(s, shiftKey(soundKeyOf(s), -n));
+}
+// カポの窓の上に出すボタン
+function capoTopHtml(s, v){
+  return `<div class="btnrow" style="margin:0 0 10px"><button class="act" onclick="openPitchPick('${v}')">歌う高さで選ぶ</button>${
+    (parseInt(s.capo,10) || 0) < 0 ? `<button class="ghost" onclick="openNoTune('${v}')">チューニングを変えずに弾く</button>` : ''}</div>`;
+}
+// 押さえるコードは同じまま、歌う高さを階段から選ぶ。選ぶとカポの位置が決まる
+function openPitchPick(v){
+  const o = pitchOn(v); if (!o) return;
+  const s = o.s;
+  if (!hasKey(s)){ needKeyFirst(); return; }
+  const own = ownKeyOf(s), c = parseInt(s.capo,10) || 0, orig = origKeyOf(s), up = keyUp(own, orig);
+  const word = up == null ? '今' : '原曲';
+  // 原曲と同じ高さになるカポ。10・11 は、カポなしより少し低いだけなので −2・−1 とみる
+  const base = up == null ? c : up > 9 ? up - 12 : up;
+  const set = new Set([0,1,2,3,4,5,6,7, base, c]);
+  const rows = [...set].map(n=>{ const d = ((n - base) % 12 + 12) % 12; return {n, d: d > 6 ? d - 12 : d}; })
+    .sort((a, b)=>b.d - a.d || a.n - b.n);
+  const last = rows.length - 1;
+  popPick('どの高さで歌いますか？', up == null ? '原曲キーが未設定なので、今の高さとくらべています。' : `原曲キー ${niceKey(s, orig)} の曲`,
+    `<p class="stepnote">どれを選んでも、押さえるコードは <b>${esc(own)} の形</b> のまま</p>
+    <div class="steps">${rows.map((r, i)=>`<button class="stepb${r.n === c ? ' on' : ''}" data-capo="${r.n}"
+      style="margin-left:${i * 7}px;margin-right:${(last - i) * 7}px" onclick="${o.shape}(${r.n})"><span><b>${
+      r.d ? STEP_WORD[Math.abs(r.d)] + (r.d > 0 ? ' 高く' : ' 低く') : word + 'と同じ高さ'}</b><i>鳴るキー ${
+      esc(niceKey(s, shiftKey(soundKeyOf(s), r.n - c)))}</i></span><em>${capoName(r.n)}${r.n < 0 ? `<i>${tuneWord(r.n)}</i>` : ''}</em></button>`).join('')}</div>
+    <p class="hint" style="margin-top:8px">高くて歌いにくいときは下の段、低くて歌いにくいときは上の段を選びます。</p>`);
+  // 段が多くて入りきらないときは、いまの段が真ん中に来るようにする
+  const box = document.querySelector('.steps'), on = box && box.querySelector('.on');
+  if (on) box.scrollTop = on.offsetTop - (box.clientHeight - on.offsetHeight) / 2;
+}
+// 半音下げ・1音下げの曲を、ふつうのチューニングのまま弾く形を並べる
+function openNoTune(v){
+  const o = pitchOn(v); if (!o) return;
+  const s = o.s, c = parseInt(s.capo,10) || 0;
+  if (!hasKey(s) || c >= 0) return;
+  const marks = easyCapoMarks(s, o.text), key = n => niceKey(s, shiftKey(soundKeyOf(s), -n));
+  const near = [1,2,3,4,5,6,7];
+  let ns = near.filter(n=>marks[n]);
+  if (!ns.length) ns = near.filter(n=>isEasyKey(key(n)));
+  const d = keyUp(origKeyOf(s), soundKeyOf(s)), ring = ringKeyOf(s), up = niceKey(s, shiftKey(soundKeyOf(s), -c));
+  const d0 = d == null ? null : (d - c) % 12;
+  const far = d0 == null ? '今より' + STEP_WORD[-c] + '高い' : d0 === 0 ? '原曲と同じ高さ'
+            : '原曲より' + (d0 > 6 ? STEP_WORD[12 - d0] + '低い' : STEP_WORD[d0] + '高い');
+  popPick('チューニングを変えずに弾く', `${tuneWord(c)}の曲です。ふつうのチューニングのままで弾けます。`,
+    `<p class="asksub">${d === 0 ? '原曲' : '今'}と同じ高さで弾く</p>`
+    + ns.slice(0, 3).map(n=>askCard(`${capoName(n)} で ${esc(key(n))} の形`, shapePreview(s, o.text, c - n, key(n)),
+        `鳴るのは ${esc(ring)}。${d === 0 ? '原曲と同じ' : '今と同じ'}`, `${o.sound}(${n})`)).join('')
+    + '<p class="asksub">コードはそのままで弾く</p>'
+    + askCard(`カポなしで ${esc(ownKeyOf(s))} の形`, shapePreview(s, o.text, 0, ownKeyOf(s)), `鳴るのは ${esc(up)}。${far}`, `${o.shape}(0)`));
+}
+// カポなし（か −1・−2）から −1・−2 を選んだとき。コードは変えずに、鳴るキーだけ下げる。聞かずに変えて、次にできることを見せる
+function pickDownTune(v, n){
+  const o = pitchOn(v); if (!o) return false;
+  const c = parseInt(o.s.capo,10) || 0;
+  if (n >= 0 || c > 0 || n === c || !hasKey(o.s)) return false;
+  if (v === 'song') setCapoKeepShape(n); else setEditCapoKeepShape(n);
+  popPick(capoName(n) + 'にしました', `${tuneWord(n)}チューニングの曲です。コードはそのままで、鳴るキーは ${ringKeyOf(o.s)} です。`,
+    `<div class="btnrow"><button class="act" onclick="openNoTune('${v}')">チューニングを変えずに弾く</button>
+      <button class="ghost" onclick="closePop()">このまま使う</button></div>
+     <p class="hint">ギターを${tuneWord(n)}にして弾くなら「このまま使う」を選びます。</p>`);
+  return true;
+}
 // カポを変えるときの2択。編集画面と曲の画面で同じもの
 function askCapo(s, text, n, soundJs, shapeJs){
-  const c = parseInt(s.capo,10) || 0, name = n ? 'カポ' + n : 'カポなし';
+  const c = parseInt(s.capo,10) || 0, name = capoName(n).replace(' ', '');
   const own = ownKeyOf(s), to = niceKey(s, shiftKey(soundKeyOf(s), -n)), ring = niceKey(s, shiftKey(soundKeyOf(s), n - c));
   popPick(name + 'にします', 'どちらをそのままにしますか？',
     askCard('鳴る音はそのまま', shapePreview(s, text, c - n, to), `${esc(to)} の形に変わる。鳴るのは ${esc(ringKeyOf(s))} のまま`, soundJs)
@@ -2137,6 +2238,7 @@ function pickEditCapo(n){
   const s = curEdit(); if (!s) return;
   if (!hasKey(s)){ needKeyFirst(); return; }
   const ta = curEditText(), text = ta ? ta.value : s.text;
+  if (pickDownTune('edit', n)) return;
   // いまと同じカポなら聞くことが無い（文字が別のカポ用なら、今のカポの形に書き直す）
   if (n === (parseInt(s.capo,10)||0) || !shapePreview(s, text, 0, '')){ setEditCapo(n); return; }
   askCapo(s, text, n, `setEditCapo(${n})`, `setEditCapoKeepShape(${n})`);
@@ -2166,7 +2268,7 @@ function pickOwnKey(k){
   const own = ownKeyOf(s), d = keyUp(own, k), c = parseInt(s.capo,10) || 0;
   const ta = curEditText(), text = ta ? ta.value : s.text;
   if (!d || !shapePreview(s, text, 0, '')){ setOwnKeyName(k); return; }      // 平行調（G と Em）は呼び名だけの違い
-  const n = ((c - d) % 12 + 12) % 12, cp = x => x ? 'カポ' + x : 'カポなし', up = x => niceKey(s, shiftKey(k, x));
+  const n = ((c - d) % 12 + 12) % 12, cp = x => capoName(x).replace(' ', ''), up = x => niceKey(s, shiftKey(k, x));
   popPick('自分用キーを ' + k + ' にします', 'どれにしますか？',
     askCard('鳴る音はそのまま、カポを変える', shapePreview(s, text, d, k), `${cp(n)}になる。鳴るのは ${esc(up(n))} のまま`, `setOwnKeyBySound('${k}')`)
     + askCard('カポはそのまま、歌う高さを変える', shapePreview(s, text, d, k), `${cp(c)}のまま。鳴るのは ${esc(up(c))}`, `setOwnKeyByPitch('${k}')`)
@@ -2244,7 +2346,7 @@ function setEditCapo(n){
   if (!hasKey(s)){ needKeyFirst(); return; }
   const ta = curEditText();
   // 譜面の文字は「書いたときのカポ」用。曲の画面でカポだけ動かしたあとでも、そこから移す
-  const from = textCapoOf(s), to = Math.max(0, Math.min(12, n));
+  const from = textCapoOf(s), to = clampCapo(n);
   if (ta && capoBaseOf(s) === 'play' && from !== to){
     const sound = shiftKey(s.key, s.transpose || 0);
     const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false
@@ -5412,7 +5514,7 @@ function renderInner(){
         <button class="chipbtn tap" onclick="openKeyPick()" aria-label="キーを選ぶ">
           Key <b>${esc(soundKey||'未設定')}</b></button>
         <button class="chipbtn tap" onclick="openCapo()" aria-label="カポを選ぶ">
-          Capo <b>${s.capo||0}</b>${playKey && (s.capo||0) ? `<i>${esc(playKey)}</i>` : ''}</button>
+          Capo <b>${capoNum(s.capo)}</b>${playKey && (s.capo||0) ? `<i>${esc(playKey)}</i>` : ''}</button>
         <button class="chipbtn tap${speedOpen?' on':''}" id="bpmChip" onclick="toggleSpeedCard()"
           aria-label="速さを変える">${speedChipHtml(s)}</button>
         <button class="act" id="scrollBtn" onclick="toggleScroll()">${scrolling?'停止':'自動スクロール'}</button>
@@ -5425,7 +5527,7 @@ function renderInner(){
         <span class="vlab">バージョン</span>
         ${vers.map(v=>`<button class="vb${v.id===s.id?' on':''}"
           onclick="switchVersion('${v.id}')">${esc(vLabel(v))}${
-          v.key ? `<i>${esc(v.key)}${v.capo?' / Capo'+v.capo:''}</i>` : ''}</button>`).join('')}
+          v.key ? `<i>${esc(v.key)}${v.capo?' / Capo'+capoNum(v.capo):''}</i>` : ''}</button>`).join('')}
       </div>` : ''}`;
     if (navPos){ const nv = document.getElementById('songNav'); if (nv) bindSwipe(nv); }
     // 速さの窓は譜面の上に浮かせて出す（譜面を押し下げない・頭に飛ばない）
@@ -5526,7 +5628,7 @@ function renderInner(){
           (()=>{const n=versionsOf(x).length; return n>1?`<i class="verbadge">${n}バージョン</i>`:'';})()}
           <div class="ar">${[esc(x.artist||''), versionsOf(x).length>1?esc(vLabel(x)):'',
             playsOf(x)?playsOf(x)+'回':'', x.hasAudio?'♪音源あり':''].filter(Boolean).join(' · ')}</div></button>
-        <span class="kv">${esc(x.key||'?')}${x.capo?' / Capo'+x.capo:''}</span>
+        <span class="kv">${esc(x.key||'?')}${x.capo?' / Capo'+capoNum(x.capo):''}</span>
         ${isViewer||selectMode?'':`<button class="swmore" onclick="swipeMore(this)" aria-label="操作">⋯</button>`}</div>`;
       if (isViewer || selectMode) return inner;
       return `<div class="swipe">
@@ -5889,8 +5991,8 @@ function openCapo(){
   if (!hasKey(s)){ needKeyPop(s.id, 'カポを選ぶ'); return; }
   const sound = shiftKey(s.key, s.transpose || 0);
   const rows = [], marks = easyCapoMarks(s, s.text || '');
-  for (let n = 0; n <= 12; n++){
-    const play = shiftKey(sound, -n);
+  for (let n = CAPO_MIN; n <= 12; n++){
+    const play = n < 0 ? capoShapeAt(s, n) : shiftKey(sound, -n);
     rows.push({n, play, easy: marks[n], cur: n === (s.capo||0)});
   }
   const easy = rows.filter(r=>r.easy && r.n > 0);
@@ -5898,12 +6000,12 @@ function openCapo(){
   document.getElementById('popDesc').textContent =
     `この曲は ${sound || '—'} で鳴ります。位置を選ぶと、音とコードのどちらをそのままにするかを聞きます。` +
     (easy.length ? `　押さえやすいのは ${easy.map(r=>'カポ'+r.n+'（'+r.play+'）').join('、')} です。` : '');
-  document.getElementById('popGrid').innerHTML = `<div style="flex:1 1 100%">
+  document.getElementById('popGrid').innerHTML = `<div style="flex:1 1 100%">${capoTopHtml(s, 'song')}
     <div class="capolist">${rows.map(r=>`
       <button class="capor${r.cur?' on':''}${r.easy?' easy':''}" onclick="pickCapo(${r.n})">
-        <span class="cn">${r.n === 0 ? 'カポなし' : 'カポ ' + r.n}</span>
+        <span class="cn">${capoName(r.n)}</span>
         <span class="cp">${esc(r.play || '—')}</span>
-        <span class="ce">${r.easy ? '押さえやすい' : ''}</span>
+        <span class="ce">${r.n < 0 ? tuneWord(r.n) + 'チューニング' : r.easy ? '押さえやすい' : ''}</span>
       </button>`).join('')}</div>
     <p class="hint">左が位置、右が、鳴る音（${esc(sound||'—')}）を変えずに弾くときの形です。</p>
     </div>`;
@@ -5911,6 +6013,7 @@ function openCapo(){
 }
 function pickCapo(n){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
+  if (pickDownTune('song', n)) return;
   if (n === (parseInt(s.capo,10)||0) || !shapePreview(s, s.text, 0, '')){ setCapo(n); return; }
   askCapo(s, s.text, n, `setCapo(${n})`, `setCapoKeepShape(${n})`);
 }
@@ -5918,12 +6021,13 @@ function pickCapo(n){
 function setCapoKeepShape(n){
   const s = songs.find(x=>x.id===openSong); if (!s || !hasKey(s)) return;
   const d = n - (parseInt(s.capo,10) || 0);
-  // 文字が何カポ用かも同じだけ動かすと、画面のコードは変わらない（12 で一回りするので 0〜11 に収める）
+  // 文字が何カポ用かも同じだけ動かすと、画面のコードは変わらない（12 で一回りするので −2〜12 に収める）
   const from = capoBaseOf(s) === 'sound' ? 0 : textCapoOf(s);
   keepOrigKey(s);
   s.key = niceKey(s, shiftKey(s.key, d));
   s.capoBase = 'play'; if (s.sheetCapo != null) s.sheetCapo = 0;
-  s.textCapo = ((from + d) % 12 + 12) % 12;
+  const t = from + d;
+  s.textCapo = t < CAPO_MIN ? t + 12 : t > 12 ? t - 12 : t;
   s.capo = n;
   persist(); closePop(); render();
 }
@@ -5931,7 +6035,7 @@ function setCapo(n){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   if (!hasKey(s)){ needKeyFirst(); return; }
   if (s.textCapo == null) s.textCapo = s.capo || 0;
-  s.capo = Math.max(0, Math.min(12, n));
+  s.capo = clampCapo(n);
   persist(); closePop(); render();
 }
 function capo(n){
@@ -5939,7 +6043,7 @@ function capo(n){
   if (!hasKey(s)){ needKeyFirst(); return; }
   // 最初に動かすとき、いま書いてある譜面が何カポ用だったかを記録する
   if (s.textCapo == null) s.textCapo = s.capo || 0;
-  s.capo = Math.max(0, Math.min(12, (s.capo||0)+n));
+  s.capo = clampCapo((s.capo||0)+n);
   persist(); render();
 }
 function setBpm(v){
@@ -7813,7 +7917,7 @@ function drawMerge(){
         <input type="radio" name="mgbase" ${x.id===base.id?'checked':''}
           onchange="setMergeBase('${x.id}')">
         <span class="mgt">${esc(x.title || '(曲名なし)')}${nm?`<i class="verbadge">${esc(nm)}</i>`:''}
-          <div class="ar">${[esc(x.key||'?'), x.capo?'Capo'+x.capo:'', x.bpm?x.bpm+'BPM':'',
+          <div class="ar">${[esc(x.key||'?'), x.capo?'Capo'+capoNum(x.capo):'', x.bpm?x.bpm+'BPM':'',
             (x.text||'').split('\n').filter(L=>L.trim()).length + '行',
             sim === null ? 'もとの版' : '歌詞の一致 ' + sim + '%'].filter(Boolean).join(' · ')}</div></span>
       </label>
@@ -9984,7 +10088,7 @@ function saveDraft(){
   const text = p.body || draft.text;
   const make = (mode, grp, vname)=>{
     const id = 'u'+Date.now();
-    const capo = Math.max(0, Math.min(12, parseInt(draft.capo,10) || 0));
+    const capo = clampCapo(draft.capo);
     const one = {id, vgroup: grp || id, vname: vname || '',
       folder:(draft.folder||'').trim()||p.folder||'未分類', title,
       artist: draft.artist || p.artist || '',
