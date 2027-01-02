@@ -1369,6 +1369,29 @@ function check(group, name, pass, detail){
   check('Z','選ぶと鳴るキーは同じで、コードがその形になる', hi.same==='F♯,2,E,E A B', hi.same);
   check('Z','編集でも −2 を選べて、保存・書き出し・読み直しで残る。範囲は −2〜12', hi.ed==='-2,F,G  C  D  G,-2,F' && hi.range==='-2,12,-1,0', hi.ed+' / '+hi.range);
 
+  console.log('\n【Z】ジャンルの名前を変える（2027-01-02 追加）');
+  const gr = await p.evaluate(()=>{
+    const o={}, $=i=>document.getElementById(i), mk=(id,f,g)=>({id,title:id,artist:'甲',folder:f,bpm:100,key:'C',capo:0,transpose:0,plays:0,v:2,sv:2,text:'C  G\nあ',...(g?{vgroup:g}:{})});
+    const at=()=>songs.map(x=>x.id+':'+x.folder).join(), btn=()=>[...document.querySelectorAll('[data-g]')].map(x=>x.dataset.g);
+    localStorage.removeItem('cn_genreHide');
+    songs=[mk('a','アニソング'),mk('b','アニソング','a'),mk('c','ロック'),mk('d',"R'n\"B"),mk('e','')]; batch=[]; selectMode=false; groupMode='folder'; go('list'); folderFilter='アニソング'; render();
+    o.one=btn().join(); document.querySelector('[data-g]').click(); o.was=$('genreNew').value; o.desc=$('popDesc').textContent;
+    $('genreNew').value='  アニソン '; tryGenreRename(); o.ren=at(); o.filter=folderFilter; o.closed=$('pop').hidden; o.opts=genreOptions().includes('アニソング')+','+genreOptions().includes('アニソン');
+    o.saved=JSON.parse(localStorage.getItem('cn_genreHide')||'[]').join();
+    openGenreRename('アニソン'); $('genreNew').value='ロック'; tryGenreRename(); o.ask=$('popName').textContent+'/'+$('popDesc').textContent; o.before=at();
+    $('genreRetry').click(); o.retry=$('genreNew').value; tryGenreRename(); $('genreMerge').click(); o.merged=at();
+    openGenreRename('ロック'); $('genreNew').value=' '; tryGenreRename(); o.empty=at()===o.merged && !$('pop').hidden; $('genreNew').value='ロック'; tryGenreRename(); o.same=at()===o.merged && $('pop').hidden;
+    folderFilter=null; render(); document.querySelectorAll('[data-g]')[btn().indexOf("R'n\"B")].click(); $('genreNew').value='<b>R&B</b>'; tryGenreRename(); o.q=songs[3].folder+'/'+btn().includes('<b>R&B</b>');
+    openGenreRename('未分類'); o.un=$('genreNew').value; $('genreNew').value='弾き語り'; tryGenreRename(); o.none=songs[4].folder;
+    openGenreRename('ロック'); $('genreNew').value='アニソング'; tryGenreRename(); o.back=genreOptions().includes('アニソング')+','+localStorage.getItem('cn_genreHide');
+    setGroupMode('artist'); o.art=btn().length; setGroupMode('folder'); songs=[]; go('list'); localStorage.removeItem('cn_genreHide'); return o;
+  });
+  check('Z','「名前を変更」で、別バージョンも含めて中の曲が全部変わる。ほかのジャンルは変わらない', gr.one==='アニソング' && gr.was==='アニソング' && /1 曲/.test(gr.desc) && gr.ren==="a:アニソン,b:アニソン,c:ロック,d:R'n\"B,e:" && gr.closed, JSON.stringify(gr));
+  check('Z','絞り込んで見ていたら、新しい名前で見たまま。前の名前は候補から消え、また使えば出る', gr.filter==='アニソン' && gr.opts==='false,true' && gr.saved==='アニソング' && gr.back.startsWith('true,') && !/アニソング/.test(gr.back), gr.opts+' / '+gr.back);
+  check('Z','もうある名前なら、まとめるか聞いてから', /「ロック」はもうあります/.test(gr.ask) && gr.before===gr.ren && gr.retry==='ロック' && /^a:ロック,b:ロック,c:ロック/.test(gr.merged), gr.ask+' / '+gr.merged);
+  check('Z','空や同じ名前では何も変えない。記号の入った名前や未分類も変えられる', gr.empty && gr.same && gr.q==='<b>R&B</b>/true' && gr.un==='' && gr.none==='弾き語り', JSON.stringify([gr.empty,gr.same,gr.q,gr.none]));
+  check('Z','作曲者・バンドで並べているときは出さない', gr.art===0);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

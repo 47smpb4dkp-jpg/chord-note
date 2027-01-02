@@ -4645,9 +4645,11 @@ let listEdit = false;        // 並べ替え・編集モード
 let myChords = [];           // [{name, frets?}]
 const GENRES = ['オリジナル','フォーク','ロック','ポップス','バラード','弾き語り','ボカロ','歌謡曲','アニソング','ジャズ','ブルース','洋楽'];
 // 今使われているジャンル＋候補をまとめて返す
+function genreHidden(){ try{ return JSON.parse(devGet('cn_genreHide')) || []; }catch(e){ return []; } }
 function genreOptions(){
   const used = [...new Set(songs.map(x=>x.folder||'未分類'))].filter(x=>x && x!=='未分類');
-  return [...new Set([...used, ...GENRES])];
+  const hide = genreHidden();        // 名前を変えた、はじめからある候補。使っている曲が無ければ出さない
+  return [...new Set([...used, ...GENRES.filter(g=>!hide.includes(g))])];
 }
 let tab = 'list';
 let openSong = null;
@@ -5651,7 +5653,9 @@ function renderInner(){
         html += `<div class="secthead" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">${esc(g)}
           <button class="mini" onclick="selectGenre('${esc(g)}',true)">このジャンルを選択</button>
           <button class="mini" onclick="selectGenre('${esc(g)}',false)">解除</button>
-          <button class="mini" onclick="exportFolder('${esc(g)}')">書き出す</button></div>
+          <button class="mini" onclick="exportFolder('${esc(g)}')">書き出す</button>${
+            isViewer || groupMode === 'artist' ? '' : `
+          <button class="mini" data-g="${esc(g)}" onclick="openGenreRename(this.dataset.g)">名前を変更</button>`}</div>
           <div class="songlist" style="margin-bottom:18px">${rows(items)}</div>`;
       }
     }
@@ -7045,6 +7049,51 @@ function doMove(name){
   selectMode = false; selected.clear();
   closePop(); render();
   alertShare(`ジャンルを「${f}」にしました`);
+}
+/* ---- ジャンルの名前を変える（2027-01-02 三好さん：「アニソング」を「アニソン」にしたら、中の曲も一緒に） ----
+   ジャンルは曲ごとに名前で持っているので、同じ名前の曲を全部書き換える。別バージョンも一緒。
+   ドライブの書き出しは、ふだんの仕組み（driveSnap）で新しい名前のフォルダへ移る */
+function songsInGenre(name){ return songs.filter(x=>(x.folder||'未分類') === name); }
+function genreCount(name){ return new Set(songsInGenre(name).map(groupKey)).size; }
+let genreFrom = '';
+function openGenreRename(name, typed){
+  if (isViewer) return;
+  genreFrom = name;
+  popPick('ジャンルの名前を変更', `「${name}」の ${genreCount(name)} 曲が、新しい名前のジャンルに変わります。`,
+    `<div class="mypk" style="width:100%">
+      <input type="text" id="genreNew" aria-label="新しいジャンル名" value="${esc(typed != null ? typed : name === '未分類' ? '' : name)}" placeholder="新しいジャンル名"
+        style="flex:1 1 auto;width:auto;min-width:0" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();tryGenreRename()}">
+      <button class="act" onclick="tryGenreRename()">変更する</button></div>`);
+  const box = document.getElementById('genreNew');
+  box.focus(); box.select();
+}
+function tryGenreRename(){
+  const to = document.getElementById('genreNew').value.trim();
+  if (!to){ alertShare('新しい名前を入れてください'); return; }
+  if (to === genreFrom){ closePop(); return; }
+  const n = genreCount(to);
+  if (!n){ renameGenre(genreFrom, to); return; }
+  // もうある名前なら、混ざる前に聞く
+  popPick(`「${to}」はもうあります`, `「${genreFrom}」の ${genreCount(genreFrom)} 曲を、「${to}」の ${n} 曲とまとめますか？`,
+    `<p class="hint" style="margin-top:0">まとめると、どちらのジャンルだったかは残りません。</p>
+     <div class="btnrow"><button class="act" id="genreMerge">まとめる</button>
+      <button class="ghost" id="genreRetry">別の名前にする</button></div>`);
+  document.getElementById('genreMerge').onclick = ()=>renameGenre(genreFrom, to);
+  document.getElementById('genreRetry').onclick = ()=>openGenreRename(genreFrom, to);
+}
+function renameGenre(from, to){
+  if (isViewer) return;
+  const n = genreCount(from);
+  songsInGenre(from).forEach(x=>{ x.folder = to; });
+  batch.forEach(b=>{ if (b.folder === from) b.folder = to; });           // 読み込み途中の曲と、書きかけの新規登録も
+  if (draft.folder === from) draft.folder = to;
+  const hide = genreHidden().filter(g=>g !== to);
+  if (GENRES.includes(from)) hide.push(from);
+  devSet('cn_genreHide', hide.length ? JSON.stringify(hide) : null);
+  if (groupMode === 'folder' && folderFilter === from) folderFilter = to;
+  persist();
+  closePop(); render();
+  alertShare(`${n} 曲のジャンルを「${to}」にしました`);
 }
 function addSelectedToPlaylist(){
   if (!selected.size) return;
