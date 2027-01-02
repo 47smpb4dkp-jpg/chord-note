@@ -1315,6 +1315,33 @@ function check(group, name, pass, detail){
   check('Z','行の頭のバックスペースでつながり、エンターで分かれ、戻すで元に戻る', row1===rw.join && row2!==row1 && row3===row0, JSON.stringify([row1,row2,row3===row0]));
   check('Z','確認の窓では、歌詞の文字は打っても消しても変わらない', row4===row0, JSON.stringify(row4));
 
+  console.log('\n【Z】読み込みの「中身を見る」も、ほかの編集画面と同じ欄（2027-01-02 追加）');
+  const pk = await p.evaluate(()=>{
+    const o={}, body='C  G  Am  F\nあさのひかり\n\nG  C\nのなかで', $=i=>document.getElementById(i), ta=()=>$('bText').value;
+    const look=()=>({own:ownKeyOf(batchDraft), ring:ringKeyOf(batchDraft), capo:batchDraft.capo||0, text:ta()});
+    songs=[]; go('new'); batch=[{name:'x',ok:true,pick:true,text:body,folder:'A',title:'もと',artist:'',key:'',capo:0,bpm:100}];
+    peekBatch(0);
+    o.cols=['keyBtn','capoBtn','soundBox','origBtn','genreBtn','baseBtn','palette'].every(i=>$(i)) && !$('bKey') && !$('bCapo');
+    pickOwnKey('C'); o.a=look();
+    pickEditCapo(2); o.ask=document.querySelectorAll('button.keyask').length; closePop();
+    setEditCapo(2); o.b=look(); setEditCapo(0); setEditCapoKeepShape(3); o.c=look();
+    const w0=ta(), same=()=>[...document.querySelectorAll('#bPrev .arow')].map(r=>r.querySelector('.atx').textContent.replace(/\u00a0/g,'')).join('\n')===ta();
+    $('bText').setSelectionRange(0,0); insertChord('Em '); o.put=ta()==='Em '+w0 && same();
+    toggleLineAt(1); o.mark=ta().split('\n')[1]!==w0.split('\n')[1]; toggleLineAt(1);
+    setOrigKey('D'); setEditGenre('B'); batchDraft.title='あと';
+    o.kept=batch[0].text===body && batch[0].title==='もと' && !batch[0].key;
+    closeBatchEdit(false); o.no=batch[0].text===body && batch[0].title==='もと' && !batch[0].edited;
+    peekBatch(0); pickOwnKey('C'); setEditCapo(2); setOrigKey('D'); setEditGenre('B'); $('bTitle').value='あと'; $('bTitle').dispatchEvent(new Event('input'));
+    const f=look(); closeBatchEdit(true); importBatch(); const s=songs[0];
+    o.in=s.title==='あと' && s.folder==='B' && s.origKey==='D' && s.capo===2 && s.text===f.text && ownKeyOf(s)===f.own && ringKeyOf(s)===f.ring;
+    songs=[]; batch=[]; go('list'); return o;
+  });
+  check('Z','自分用キー＋カポ＝鳴るキー・原曲キー・ジャンル・コードを入れるの欄が出る', pk.cols);
+  check('Z','カポは2択で聞く。音はそのまま → コードが変わる、コードはそのまま → 鳴るキーが動く', pk.ask===2 && pk.b.ring===pk.a.ring && pk.b.text!==pk.a.text && pk.c.text===pk.a.text && pk.c.ring!==pk.a.ring, JSON.stringify(pk));
+  check('Z','コードを入れるボタンと、行の左の切り替えボタンも効く', pk.put && pk.mark, JSON.stringify([pk.put,pk.mark]));
+  check('Z','「直して一覧に戻る」を押すまで一覧の曲は変わらず、「直さずに戻る」で元のまま', pk.kept && pk.no);
+  check('Z','直した曲名・キー・カポ・原曲キー・ジャンルが、取り込んだ曲に入る', pk.in);
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

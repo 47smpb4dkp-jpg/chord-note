@@ -1580,7 +1580,7 @@ function tidySheet(kind){
   const s = curEdit();
   if (s === draft) draft.text = after;
   try{ ta.setSelectionRange(pos, pos); }catch(e){}
-  if (editing) livePreview(); else previewDraft();
+  curPreview();
   alertShare(n + ' 行を直しました');
 }
 
@@ -1598,12 +1598,14 @@ function retuneText(text, n, pref){
 // いま編集しているもの。曲の編集でも新規登録でも同じ作りにするための窓口
 function curEdit(){
   if (editing) return songs.find(x=>x.id===editing) || null;
-  if (tab === 'new' && batchEdit === null) return draft;
+  if (tab === 'new') return batchEdit === null ? draft : batchDraft;   // 読み込みの「中身を見る」も同じ欄で直す
   return null;
 }
 function curEditText(){
-  return document.getElementById('eText') || document.getElementById('draftText');
+  return document.getElementById('eText') || document.getElementById('draftText') || document.getElementById('bText');
 }
+// いま開いている編集画面の「表示の確認」を出し直す
+function curPreview(){ if (editing) livePreview(); else if (batchEdit !== null) batchPreview(); else previewDraft(); }
 function redrawKeyCard(){ refreshKeyRow(); }
 
 // 編集画面のキー・カポの欄。押すと選べるボタン式
@@ -1743,7 +1745,7 @@ function refreshKeyRow(){
   set('baseBtn',  baseBtnLabel(s));
   set('keyNote',  keyNoteHtml(s));
   drawPalette();
-  if (editing) livePreview(); else previewDraft();
+  curPreview();
 }
 
 // コードを入れる欄（コード譜のすぐ上に出す）
@@ -3306,7 +3308,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V270102-16';
+const APP_BUILD = 'V270102-17';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -4583,6 +4585,7 @@ function compareTitle(a, b){
 }
 let batch = [];        // 一括読み込みの候補
 let batchEdit = null;  // 一括の中で編集している番号
+let batchDraft = null; // その曲の写し。「直して一覧に戻る」を押すまで、一覧の中身は変えない
 
 loadLocal();
 
@@ -5662,7 +5665,7 @@ function renderInner(){
   }
 
   if (tab==='new' && batchEdit !== null && batch[batchEdit]){
-    const b = batch[batchEdit];
+    const b = batchDraft || (batchDraft = {...batch[batchEdit]});
     hdr.innerHTML = `
       <div class="hdr-row1">
         <button class="ghost" onclick="closeBatchEdit(false)" aria-label="戻る">←</button>
@@ -5672,32 +5675,23 @@ function renderInner(){
       <div class="meta">
         <button class="act" onclick="closeBatchEdit(true)">直して一覧に戻る</button>
       </div>`;
-    const opts = genreOptions();
     const d = document.createElement('div');
     d.innerHTML = `
       <p class="hint" style="margin:0 0 12px">ここで直した内容は一覧に残ります。楽曲リストには、一覧の「選んだ曲を取り込む」でまとめて入ります。</p>
       <div class="card">
         <div class="erow">
           <div class="field"><label for="bTitle">曲名</label>
-            <input type="text" id="bTitle" value="${esc(b.title||'')}"></div>
+            <input type="text" id="bTitle" value="${esc(b.title||'')}" oninput="batchDraft.title=this.value"></div>
           <div class="field"><label for="bArtist">アーティスト</label>
-            <input type="text" id="bArtist" value="${esc(b.artist||'')}"></div>
-          <div class="field"><label for="bFolder">ジャンル</label>
-            <input type="text" id="bFolder" value="${esc(b.folder||'')}" list="bgOpts" placeholder="未分類">
-            <datalist id="bgOpts">${opts.map(f=>`<option value="${esc(f)}">`).join('')}</datalist></div>
-          <div class="field"><label for="bKey">鳴るキー</label>
-            <input type="text" id="bKey" value="${esc(b.key||'')}" oninput="batchPreview()"></div>
-          <div class="field"><label for="bCapo">カポ</label>
-            <input type="text" id="bCapo" value="${b.capo||0}" oninput="batchPreview()"></div>
+            <input type="text" id="bArtist" value="${esc(b.artist||'')}" oninput="batchDraft.artist=this.value"></div>
         </div>
-        <div class="picker cp" style="margin-top:9px">${opts.slice(0,10).map(f=>
-          `<button class="pk sub" onclick="document.getElementById('bFolder').value='${esc(f)}'">${esc(f)}</button>`
-        ).join('')}</div>
       </div>
+      <div class="card">${editInfoRow(b)}</div>
+      ${chordBarHtml()}
       <div class="split">
         <div class="card sp-a">
           <h2>コード譜</h2>
-          <textarea id="bText" oninput="batchPreview()" onscroll="syncScroll('bText','bPrev')">${esc(b.text||'')}</textarea>
+          <textarea id="bText" oninput="batchPreview();chordSuggest()" onkeyup="chordSuggest()" onclick="chordSuggest()" onscroll="syncScroll('bText','bPrev')">${esc(b.text||'')}</textarea>
         </div>
         <div class="card sp-b">
           <div class="hdrline"><label>表示の確認</label><span class="sp"></span>${rowToolsHtml()}
@@ -5711,6 +5705,7 @@ function renderInner(){
         <button class="ghost" onclick="closeBatchEdit(false)">直さずに戻る</button>
       </div>`;
     view.appendChild(d);
+    drawPalette();
     batchPreview();
     return;
   }
@@ -6237,7 +6232,7 @@ function paletteFor(keyStr, flatPref){
 
 // 本文のカーソル位置にコードを差し込む
 function insertChord(txt){
-  const ta = document.getElementById('eText') || document.getElementById('draftText');
+  const ta = curEditText();
   if (!ta) return;
   const a = ta.selectionStart, b = ta.selectionEnd;
   const before = ta.value.slice(0, a);
@@ -7629,7 +7624,7 @@ function drawBatch(){
 }
 function peekBatch(i){
   const b = batch[i]; if (!b || !b.ok) return;
-  batchEdit = i;
+  batchEdit = i; batchDraft = {...b};
   render();
   document.getElementById('main').scrollTop = 0;
 }
@@ -7638,20 +7633,16 @@ function peekBatch(i){
 function closeBatchEdit(save){
   const b = batch[batchEdit];
   if (b && save){
-    const g = id => { const el = document.getElementById(id); return el ? el.value : ''; };
-    b.title  = g('bTitle').trim() || b.title;
-    b.artist = g('bArtist').trim();
-    b.key    = g('bKey').trim();
-    b.capo   = Math.max(0, Math.min(12, parseInt(g('bCapo'),10) || 0));
-    b.folder = g('bFolder').trim() || b.folder;
-    b.text   = g('bText');
+    const name = b.title; batchPreview();
+    Object.assign(b, batchDraft);
+    b.title = String(b.title||'').trim() || name; b.artist = String(b.artist||'').trim();
     const p = parseSheet(b.text);
     b.nChord = p.blocks.filter(x=>(x.chords||[]).length).length;
     b.edited = true;
     b.pick = true;
     checkBatchDup();
   }
-  batchEdit = null;
+  batchEdit = null; batchDraft = null;
   render();
   setTimeout(()=>{
     const el = document.getElementById('batchOut');
@@ -7662,12 +7653,11 @@ function closeBatchEdit(save){
 function batchPreview(){
   const box = document.getElementById('bPrev');
   if (!box) return;
-  const g = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const s = batchDraft, ta = document.getElementById('bText'); if (!s || !ta) return;
+  s.text = ta.value;
   const keep = box.scrollTop, keepX = box.scrollLeft;
   box.innerHTML = '';
-  box.appendChild(renderAligned({text:g('bText'), key:g('bKey'),
-    capo:parseInt(g('bCapo'),10)||0, transpose:0, bpm:100, barsPerLine:8},
-    {lineToggle: toggleLineAt}));
+  box.appendChild(renderAligned({...s, capo: s.capo || 0, textCapo: textCapoOf(s), transpose: 0}, {lineToggle: toggleLineAt}));
   drawPrevAlign();
   box.scrollTop = keep; box.scrollLeft = keepX;
 }
@@ -7768,6 +7758,7 @@ function importBatch(){
       artist:b.artist||'', key:(b.key||'').trim(), capo:b.capo||0,
       ...(b.textCapo != null ? {textCapo: b.textCapo} : {}),
       ...(b.origKey != null ? {origKey: b.origKey} : {}),
+      ...(b.acc ? {acc: b.acc} : {}),
       bpm:b.bpm||100, barsPerLine:8, transpose:0, plays:0, v:2, text:b.text});
   });
   persist();
