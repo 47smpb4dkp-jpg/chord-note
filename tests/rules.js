@@ -1308,7 +1308,7 @@ function check(group, name, pass, detail){
   await p.keyboard.press('Enter'); const row2=(await snap()).text;
   await p.evaluate(()=>{ rowDoUndo(); rowDoUndo(); }); const row3=(await snap()).text;
   await rowTap('のなかで','End'); await p.keyboard.type('abc'); await p.keyboard.press('Backspace'); const row4=(await snap()).text;
-  check('Z','つなぐと1行になり、コードは付いていた文字から離れない', rw.same && rw.join.includes('あさのひかりのなかで'), JSON.stringify(rw.join));
+  check('Z','つなぐと、間にスペースが1個入って1行になり、コードは付いていた文字から離れない', rw.same && rw.join.includes('あさのひかり\u3000のなかで'), JSON.stringify(rw.join));
   check('Z','どこで分けても、コードは付いていた文字から離れない', rw.n>10 && rw.bad.length===0, rw.n+' か所 '+JSON.stringify(rw.bad));
   check('Z','見出しをまたいだり、最初の行より前とはつながない', /見出し/.test(rw.over) && /ありません/.test(rw.first), rw.over+' / '+rw.first);
   check('Z','確認の窓で選べるのは歌詞の行だけ', rw.edit);

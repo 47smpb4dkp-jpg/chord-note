@@ -1920,7 +1920,7 @@ const HELP = {
       全角英数・♭記号・中黒区切りはそのままで構いません。</p>
     <p>右の「表示の確認」は、実際に曲画面でどう出るかを<b>同じ文字・同じ桁</b>で見せています。
       左の ＋ / ♪ を押すと、その行をコード行か歌詞行かに切り替えられます。</p>
-    <p><b>歌詞の行をつなぐ・分ける</b>…「表示の確認」の歌詞を押して位置を決め、行の頭でバックスペース（または「つなぐ」）を押すと前の行とつながり、
+    <p><b>歌詞の行をつなぐ・分ける</b>…「表示の確認」の歌詞を押して位置を決め、行の頭でバックスペース（または「つなぐ」）を押すと前の行とつながり（間にスペースが1個入ります）、
       途中でエンター（または「分ける」）を押すとそこで2行になります。コードは歌詞と一緒に動きます。歌詞の文字を直すのは「コード譜」の欄です。</p>`],
   fromsound: ['音から作る', `
     <p>音源を読み込むと、<b>コード進行・キー・テンポを解析</b>して譜面の下書きを作ります。
@@ -6646,7 +6646,10 @@ function joinRows(text, i){
   }
   const over = A.list.filter(c=>!isBarChunk(c.x)).pop();   // 歌詞の後ろで鳴らすコードは、つないだ歌詞の頭に来る
   if (over && over.col > dispWidth(a)) a += rowPad(over.col - dispWidth(a));
-  if (/[A-Za-z0-9,.!?']$/.test(a) && /^[A-Za-z0-9]/.test(b)) a += ' ';      // 英語どうしは間をあける
+  // つないだ所が分かるように、スペースを1個入れる（2027-01-02 三好さん）。英語どうしは半角。もうあいていれば足さない
+  const gap = dispWidth(/[\s\u3000]*$/.exec(a)[0]) + dispWidth(rowLead(b));
+  const want = /[A-Za-z0-9,.!?']$/.test(a) && /^[A-Za-z0-9]/.test(b) ? 1 : 2;
+  if (gap < want) a += rowPad(want - gap);
   const off = dispWidth(a), list = A.list.concat(B.list.map(c=>({x:c.x, col: off + Math.max(0, c.col - cut)})));
   const from = ca >= 0 ? ca : j, put = (list.length ? [rowChunkLine(list)] : []).concat(a + b);
   L.splice(from, i - from + 1, ...put);
