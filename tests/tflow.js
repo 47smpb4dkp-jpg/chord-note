@@ -32,6 +32,7 @@ const {chromium}=require('playwright');
   await p.locator('#popGrid .pk', {hasText:/^G$/}).first().click(); await p.waitForTimeout(250);
   await p.locator('#capoBtn').click(); await p.waitForTimeout(200);
   await p.locator('#popGrid .pk').nth(2).click(); await p.waitForTimeout(250);
+  await p.locator('.keyask').first().click(); await p.waitForTimeout(250);      // 鳴る音はそのまま
   console.log('draft text after capo2:', await p.locator('#draftText').inputValue());
   await p.locator('#genreBtn').click(); await p.waitForTimeout(200);
   await p.locator('#popGrid #newGenre').fill('ニュー');

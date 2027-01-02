@@ -26,7 +26,7 @@ console.log('左右一致:', await pg.evaluate(()=>{
 }));
 
 console.log('\n=== 新規登録でもカポを押すとコード譜が変わるか ===');
-await pg.evaluate(()=>setEditKey('F#m'));
+await pg.evaluate(()=>pickOwnKey('F#m'));
 await pg.waitForTimeout(250);
 await pg.evaluate(()=>setEditCapo(2));
 await pg.waitForTimeout(400);

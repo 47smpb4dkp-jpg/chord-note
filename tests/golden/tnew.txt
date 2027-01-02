@@ -16,7 +16,7 @@ draft.text も同じか: Em       Bm       C        G
 確認画面: ♪ F#m      C#m      D        A // ♪  きみのこえがきこえる
 
 === 保存すると引き継がれるか ===
-無題 key=F#m capo=2 textCapo=2 base=play
+無題 key=F♯m capo=2 textCapo=2 base=play
   Em       Bm       C        G
 
 ページ例外: なし
