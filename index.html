@@ -220,6 +220,9 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .dcard svg{width:76px;height:92px}
 .dcard.on{outline:2px solid var(--accent);outline-offset:1px}
 /* 速さの窓：譜面の上に浮かせる。上端は見出しのすぐ下に JS で合わせる */
+#countIn{position:fixed;right:12px;bottom:80px;z-index:40;pointer-events:none;min-width:116px;padding:10px 18px 12px;border-radius:18px;background:rgba(32,30,27,.86);color:#fff;text-align:center}
+#countIn b{display:block;font-size:54px;line-height:1.1;font-variant-numeric:tabular-nums}
+#countIn span{font-size:12px}
 .floatcard{position:fixed;left:50%;transform:translateX(-50%);top:120px;width:min(560px,calc(100% - 20px));
   z-index:40;margin:0;max-height:70vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.28)}
 /* ダブルタップで拡大しない（速さの窓を出す操作に使う） */
@@ -1858,14 +1861,17 @@ const HELP = {
     <p>溜まってきたら、楽曲リストの下の<b>「端末の空き容量を見る」</b>から、
       曲ごとの一覧を見てまとめて外せます。</p>`],
   speed: ['速さとメトロノーム', `
-    <p>このアプリの譜面は歌詞カードなので、1行が何小節ぶんかは行ごとにまちまちです。
-      そのため<b>スクロールの速さと BPM は切り離してあります</b>。</p>
-    <p><b>自動スクロール</b>…1〜140% で自分で決めます。100% が4秒に1行で、そこから<b>25% 下げるごとに倍の時間</b>をかけます
+    <p><b>小節線（|）のある曲の自動スクロール</b>…BPM と拍子から、<b>小節の数に合わせて</b>進みます。
+      4小節の行はゆっくり、1小節の行は早く通り過ぎます。今弾いている行は、画面の上から3分の1くらいの所に来ます。
+      ぴったりとは合わないので、速さは「小節 ○%」で、ずれたときは指で画面を動かして合わせてください（動かした所から続きます）。
+      窓の「同じ速さ」を選ぶと、小節線のない曲と同じ進み方になります。</p>
+    <p><b>はじめに待つ</b>…頭から始めるとき、決めた秒数だけ数字を出して待ちます。曲ごとに 0〜20 秒で決められます。途中から続けるときは待ちません。</p>
+    <p><b>小節線のない曲の自動スクロール</b>…1行が何小節ぶんか分からないので、BPM とは切り離してあります。1〜140% で自分で決めます。100% が4秒に1行で、そこから<b>25% 下げるごとに倍の時間</b>をかけます
       （75%で8秒、50%で16秒、25%で32秒）。100% より上は100% の何倍の速さか（120%で約3.3秒、140%で約2.9秒に1行）。ゆっくりのほうを細かく決められるようにしてあります。
       文字の大きさを変えても見え方は同じになります。
       流しながら ＋ − を押せば、走ったまま微調整できます。</p>
     <p><b>メトロノーム</b>…BPM どおりにクリックが鳴ります。拍子の1拍目だけ高い音です。
-      スクロールの速さには影響しません。鳴らす・止めるは上の「♩ メトロノーム」です。</p>
+      鳴らす・止めるは上の「♩ メトロノーム」です。</p>
     <p><b>TAP</b>…下の「進行」の右にある四角いランプです。曲に合わせて<b>3回以上リズムよく叩く</b>と、その間隔で BPM が決まります
       （1〜2回触っただけでは変わりません。2秒あくと数え直します）。
       メトロノーム・自動スクロール・進行のループ再生の間は、その BPM で赤く点滅します（1拍目は強く光ります）。
@@ -4892,7 +4898,7 @@ function toggleLyricsOnly(){
   // 譜面の長さが変わるので、だいたい同じ場所を見たままにする
   if (main) main.scrollTop = Math.round(ratio * main.scrollHeight);
   // 1行の高さが変わるので、送りの速さ（1行あたりの秒数）を測り直す
-  if (scrolling){ stopScroll(); startScroll(); }
+  if (scrolling) startScroll(true);
 }
 const SHEET_SIZE_DEF = 16;
 // 文字サイズ。曲の設定 → 端末の設定 → はじめの大きさ の順で決める
@@ -4956,7 +4962,7 @@ function renderSheet(song, opts){
   el.style.setProperty('--sheet-size', (_sz || 16) + 'px');
   if (sheetAlignOf(song) === 'center') el.classList.add('ctr');
 
-  for (const b of blocks){
+  for (const [bi, b] of blocks.entries()){
     if (b.blank){
       const sp = document.createElement('div');
       sp.className = 'spacer';
@@ -4965,6 +4971,7 @@ function renderSheet(song, opts){
     }
     const blk = document.createElement('div');
     blk.className = 'blk';
+    blk.dataset.b = bi;
     if (opts.lineToggle){
       blk.classList.add('withtg');
       const line = b.chords.length ? b.srcLine
@@ -6039,7 +6046,7 @@ function drawSpeedChip(){
 }
 // 共有リンク（閲覧モード）ではメトロノームを出さないので、BPM も書かない
 function speedChipHtml(s){
-  return '<b>' + scrollPctOf(s) + '</b>%' + (isViewer ? '' : ' / <b>' + s.bpm + '</b> BPM');
+  return (barModeOf(s) ? '小節 <b>' + scrollAdjOf(s) : '<b>' + scrollPctOf(s)) + '</b>%' + (isViewer ? '' : ' / <b>' + s.bpm + '</b> BPM');
 }
 function bumpBpm(d){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
@@ -6047,19 +6054,24 @@ function bumpBpm(d){
 }
 function setScrollPct(v){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
-  const n = Math.max(1, Math.min(SCROLL_PCT_MAX, parseInt(v,10) || SCROLL_PCT_DEF));
-  s.scrollPct = n;
-  devSet('scrollPct', n);
+  let n;
+  if (barModeOf(s)){
+    n = s.scrollAdj = Math.max(SCROLL_ADJ_MIN, Math.min(SCROLL_ADJ_MAX, parseInt(v,10) || 100));
+  } else {
+    n = s.scrollPct = Math.max(1, Math.min(SCROLL_PCT_MAX, parseInt(v,10) || SCROLL_PCT_DEF));
+    devSet('scrollPct', n);
+  }
   const o = document.getElementById('spdOut');
   if (o) o.textContent = n + ' %';
   drawSpeedChip();
   drawSpeedNote();
-  if (scrolling){ stopScroll(); startScroll(); }
-  persist();
+  persist();                       // 流している間も、次の一コマから新しい速さになる
 }
 function bumpScrollPct(d){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
-  const n = Math.max(1, Math.min(SCROLL_PCT_MAX, scrollPctOf(s) + d));
+  const bar = barModeOf(s), n = bar
+    ? Math.max(SCROLL_ADJ_MIN, Math.min(SCROLL_ADJ_MAX, scrollAdjOf(s) + d))
+    : Math.max(1, Math.min(SCROLL_PCT_MAX, scrollPctOf(s) + d));
   const r = document.getElementById('spdRange');
   if (r) r.value = n;
   setScrollPct(n);
@@ -6068,7 +6080,8 @@ function setBeatTop(n){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
   s.beat = n;
   // 組み直すと譜面が頭に戻るので、ボタンの色だけ変える
-  document.querySelectorAll('#speedCard .spdrow .pk').forEach(b=>b.classList.toggle('on', b.textContent === n + '拍子'));
+  document.querySelectorAll('#speedCard .spdrow .pk.bt').forEach(b=>b.classList.toggle('on', b.textContent === n + '拍子'));
+  drawSpeedNote();
   persist();
 }
 // 「1行はおよそ○秒」をその場で出す
@@ -6076,6 +6089,10 @@ function drawSpeedNote(){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
   const el = document.getElementById('speedNote');
   if (!el) return;
+  if (barModeOf(s)){
+    el.innerHTML = `1小節 <b>${(1 / barsPerSecOf(s)).toFixed(1)}</b> 秒で進みます（${s.bpm || 100} BPM・${s.beat || 4}拍子）。100% でテンポどおりです。`;
+    return;
+  }
   const sec = secPerLineOf(s);
   el.innerHTML = `およそ <b>${sec < 10 ? sec.toFixed(1) : Math.round(sec)}</b> 秒で1行ぶん下がります。`;
 }
@@ -6144,21 +6161,189 @@ function scrollPxPerSec(s){
   const rowH = sheetRowH() || 46;
   return rowH / secPerLineOf(s);
 }
-function startScroll(){
+
+/* ---- 小節に合わせた自動スクロール（2027-01-02 三好さんと相談して決めた形）----
+   小節線のある曲は、テンポと拍子から行ごとの時間を出して進む。
+   4小節の行はゆっくり、1小節の行は早く通り過ぎる。小節線のない曲は、今までどおり同じ速さ。
+   ぴったりは合わないので、最後は自分で調整する：
+     速さ … 小節 50〜150%（曲ごとに覚える。100% でテンポどおり）
+     ずれ … 指で画面を動かすと、動かした所から続ける */
+const SCROLL_ADJ_MIN = 50, SCROLL_ADJ_MAX = 150;
+const INTRO_SEC_DEF = 3, INTRO_SEC_MAX = 20;
+const BAR_LINE_AT = 0.35;      // いま弾いている行を、画面の上からどのあたりに置くか
+function scrollAdjOf(s){
+  const n = parseInt(s.scrollAdj, 10);
+  return n ? Math.max(SCROLL_ADJ_MIN, Math.min(SCROLL_ADJ_MAX, n)) : 100;
+}
+// はじめに待つ秒数。曲ごとに決められる（0 なら待たない）
+function introSecOf(s){
+  const n = parseInt(s.introSec, 10);
+  return isNaN(n) ? INTRO_SEC_DEF : Math.max(0, Math.min(INTRO_SEC_MAX, n));
+}
+function bumpIntroSec(d){
+  const s = songs.find(x=>x.id===openSong); if (!s) return;
+  s.introSec = Math.max(0, Math.min(INTRO_SEC_MAX, introSecOf(s) + d));
+  const o = document.getElementById('introOut'); if (o) o.textContent = s.introSec + ' 秒';
+  persist();
+}
+function barsPerSecOf(s){ return (s.bpm || 100) / 60 / (s.beat || 4) * scrollAdjOf(s) / 100; }
+function barModeOf(s){ return !!s && s.barScroll !== false && !!barPlanOf(s).ok; }
+function setBarScroll(on){
+  const s = songs.find(x=>x.id===openSong); if (!s) return;
+  if (on) delete s.barScroll; else s.barScroll = false;
+  persist(); drawSpeedChip();
+  const m = speedOpen; if (m){ toggleSpeedCard(false); toggleSpeedCard(m); }
+  if (scrolling) startScroll(true);
+}
+/* 譜面の文字から、かたまり（parseBody の番号）ごとの小節の数を出す。
+   ・「|」から次の「|」までが1小節。中身が空なら、前のコードのまま1小節
+   ・行の頭が「|」でなければ、前の行の小節の続き。1小節をコードの数で分け合う
+   ・行の終わりの「|」は、ほとんどの行がそう書いてあれば閉じる線、そうでなければ空の1小節
+   ・「×2」「2回くりかえし」は、その行を回数ぶん */
+let barPlanMemo = {text:null, plan:null};
+function barPlanOf(s){
+  const text = String(s && s.text || '');
+  if (barPlanMemo.text !== text) barPlanMemo = {text, plan: barPlan(text)};
+  return barPlanMemo.plan;
+}
+function barPlan(text){
+  const lines = text.replace(/\r\n/g,'\n').split('\n'), rows = [];
+  parseBody(text).forEach((b, i)=>{
+    if (b.blank){ rows.push({b:i, blank:true}); return; }
+    if (!b.chords.length){ rows.push({b:i, lyric:true}); return; }
+    const line = lines[b.srcLine].replace(/^[@＠]\s?/, ''), at = [];
+    const re = /[:：]?[|｜│┃‖]+[:：]?/g; let m;
+    while ((m = re.exec(line))) at.push(m.index);
+    const cs = b.chords.filter(c=>c.kind === 'c').map(c=>c.col);
+    if (!at.length && !cs.length) return;                     // 「Aメロ」などの見出し
+    const cells = at.map((x, k)=>cs.filter(c=>c >= x && (k + 1 >= at.length || c < at[k+1])).length);
+    const rep = /[×✕xX]\s*([2-9])(?!\d)|([2-9])\s*回(?!目)/.exec(b.chords.filter(c=>c.kind !== 'c').map(c=>c.text).join(' '));
+    rows.push({b:i, lead: cs.filter(c=>!at.length || c < at[0]).length, cells, times: rep ? +(rep[1] || rep[2]) : 1});
+  });
+  const play = rows.filter(r=>r.cells), barred = play.filter(r=>r.cells.length);
+  const closes = barred.filter(r=>r.cells[r.cells.length-1] === 0).length * 2 > barred.length;
+  const leadNew = barred.filter(r=>r.lead).length * 2 > barred.length;   // 「C | G | Am」と、頭の線を書かない譜面
+  // 小節ごとに、どの行がどれだけ受け持つかを並べる
+  const bars = []; const put = (r, n, isNew)=>{ if (isNew || !bars.length) bars.push([]); bars[bars.length-1].push([r, n]); };
+  play.forEach((r, i)=>{
+    r.bars = 0;
+    const nx = play[i+1], alone = x => x && !x.cells.length;
+    if (!r.cells.length && !leadNew && (alone(nx) || alone(play[i-1]))){ r.free = true; return; }  // 小節線の無い行が続く所
+    if (r.lead) put(r, r.lead, leadNew);
+    r.cells.forEach((n, k)=>{
+      const last = k === r.cells.length - 1;
+      if (last && !n && closes && !(nx && nx.lead && !leadNew)) return;
+      if (last && !n && leadNew) return;
+      put(r, n, true);
+    });
+  });
+  bars.forEach(g=>{ const sum = g.reduce((a,x)=>a + x[1], 0); g.forEach((x, k)=>{ x[0].bars += sum ? x[1] / sum : (k ? 0 : 1); }); });
+  play.forEach(r=>{ r.bars *= r.times; });
+  const sure = play.filter(r=>r.bars > 0), avg = sure.reduce((a,r)=>a + r.bars, 0) / (sure.length || 1);
+  play.forEach(r=>{ if (r.free) r.bars = avg; });
+  // コードの無い歌詞が3行以上続く所は、ほかの行と同じくらいの時間をかける（曲の前後の書き込みは数えない）
+  const from = rows.indexOf(play[0]), to = rows.indexOf(play[play.length-1]);
+  for (let i = from + 1; i < to; i++){
+    let j = i; while (j < to && rows[j].lyric) j++;
+    if (j - i >= 3) for (let k = i; k < j; k++) rows[k].bars = avg;
+    if (j > i) i = j;
+  }
+  const out = rows.filter(r=>r.bars > 0).map(r=>({b:r.b, bars:r.bars}));
+  return {rows: out, total: out.reduce((a,r)=>a + r.bars, 0), ok: barred.length >= 2 && barred.length * 2 >= play.length};
+}
+// 「頭から何小節め」と「画面の中の高さ」を結ぶ表。画面が変わったら作り直す
+let barMapMemo = null;
+function barMap(s){
+  const sheet = document.getElementById('sheet'), main = document.getElementById('main');
+  if (!sheet || !main) return null;
+  const plan = barPlanOf(s), key = [sheet.offsetHeight, sheet.offsetWidth, sheet.offsetTop, main.clientHeight].join();
+  if (barMapMemo && barMapMemo.sheet === sheet && barMapMemo.plan === plan && barMapMemo.key === key) return barMapMemo;
+  const base = main.getBoundingClientRect().top - main.scrollTop, P = [], Y = [], els = {};
+  sheet.querySelectorAll('.blk[data-b]').forEach(e=>{ els[e.dataset.b] = e; });
+  let cum = 0, wait = [], end = 0;
+  for (const r of plan.rows){
+    const e = els[r.b];
+    if (!e) wait.push(cum);                     // 「歌詞のみ」で出していない間奏。次の行の所で待つ
+    else {
+      const q = e.getBoundingClientRect(), y = q.top - base;
+      wait.forEach(c=>{ P.push(c); Y.push(y); }); wait = [];
+      P.push(cum); Y.push(y); end = q.bottom - base;
+    }
+    cum += r.bars;
+  }
+  P.push(cum); Y.push(end);
+  return barMapMemo = {sheet, plan, key, P, Y, total: cum, line: main.clientHeight * BAR_LINE_AT};
+}
+function barY0(m, pos){
+  const P = m.P, Y = m.Y;
+  if (pos <= P[0]) return Y[0];
+  for (let i = 1; i < P.length; i++) if (pos < P[i]) return Y[i-1] + (Y[i] - Y[i-1]) * (pos - P[i-1]) / (P[i] - P[i-1]);
+  return Y[Y.length-1];
+}
+// 行の変わり目で速さが急に変わらないよう、前後1小節をならす
+function barY(m, pos){ let y = 0; for (let k = -2; k <= 2; k++) y += barY0(m, pos + k / 2); return y / 5; }
+function barAt(m, y){
+  let a = 0, b = m.total;
+  for (let i = 0; i < 24; i++){ const c = (a + b) / 2; if (barY(m, c) < y) a = c; else b = c; }
+  return a;
+}
+// はじめに待つ間の数字。譜面のタップ（停止）のじゃまをしないよう、触れない飾りにする
+function drawCountIn(sec, text){
+  let e = document.getElementById('countIn');
+  if (!(sec > 0)){ if (e) e.remove(); return; }
+  if (!e){
+    e = document.createElement('div'); e.id = 'countIn'; e.setAttribute('role', 'timer');
+    e.innerHTML = '<b></b><span></span>'; document.body.appendChild(e);
+  }
+  // 右下の TAP ランプのすぐ上（上の方は譜面を読む所なので。2027-01-02 三好さん）
+  e.style.bottom = Math.round(innerHeight - document.getElementById('tabs').getBoundingClientRect().top + 12) + 'px';
+  const n = String(Math.ceil(sec)), b = e.firstChild;
+  if (b.textContent !== n) b.textContent = n;
+  e.lastChild.textContent = text;
+}
+let scrollWait = 0, barPos = 0, barMapSeen = null;
+// keep：流している途中で見た目や速さの決め方が変わったとき。待ち時間と、曲の中の位置をそのまま続ける
+function startScroll(keep){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
-  scrolling = true;
   const main = document.getElementById('main');
-  const pxPerSec = scrollPxPerSec(s);
-  let last = performance.now(), acc = 0;
-  scrollHold = false;
+  keep = keep === true && scrolling;
+  if (scrollTimer) cancelAnimationFrame(scrollTimer);
+  scrolling = true;
+  const top0 = main.scrollTop <= 2, find = ()=>{ const m = barMap(s); if (m) barPos = barAt(m, main.scrollTop + m.line); };
+  if (!keep){
+    scrollWait = top0 ? introSecOf(s) : 0;            // 途中から続けるときは待たない
+    barPos = 0;
+    if (!top0 && barModeOf(s)) find();
+    scrollHold = false;
+  }
+  let last = performance.now(), acc = 0, sent = main.scrollTop;    // sent＝最後に自分で送った位置
   const step = (t)=>{
     if (!scrolling) return;
-    // 指で触っている間（と、離したあと画面が流れている間）は送らずに待つ
-    if (scrollHold){ last = t; acc = 0; scrollTimer = requestAnimationFrame(step); return; }
-    acc += (t-last)/1000 * pxPerSec; last = t;
-    if (acc >= 1){ main.scrollTop += Math.floor(acc); acc -= Math.floor(acc); }
-    if (main.scrollTop + main.clientHeight >= main.scrollHeight - 1){ stopScroll(); return; }
+    const dt = Math.max(0, t - last) / 1000, bar = barModeOf(s); last = t;
     scrollTimer = requestAnimationFrame(step);
+    if (scrollWait > 0){
+      scrollWait -= dt;
+      drawCountIn(scrollWait, bar ? '弾き始めまで' : '動き出すまで');
+      if (scrollWait <= 0 && bar && main.scrollTop > 2) find();     // 待っている間に、途中まで動かしたとき
+      return;
+    }
+    // 指で触っている間（と、離したあと画面が流れている間）は送らずに待つ
+    if (bar){
+      const m = barMap(s); if (!m) return;
+      barPos += dt * barsPerSecOf(s);                 // 触れている間も、曲は進んでいる
+      if (scrollHold) return;
+      if (Math.abs(main.scrollTop - sent) > 3 && barMapSeen === m) find();   // 指やホイールで動かした所から続ける
+      barMapSeen = m;
+      if (barPos >= m.total){ stopScroll(); return; }
+      const y = Math.round(barY(m, barPos) - m.line);
+      if (y > 0 && y !== Math.round(main.scrollTop)) main.scrollTop = y;
+      sent = main.scrollTop;
+      return;
+    }
+    if (scrollHold){ acc = 0; return; }
+    acc += dt * scrollPxPerSec(s);
+    if (acc >= 1){ main.scrollTop += Math.floor(acc); acc -= Math.floor(acc); }
+    if (main.scrollTop + main.clientHeight >= main.scrollHeight - 1) stopScroll();
   };
   scrollTimer = requestAnimationFrame(step);
   if (!metroOn) lampStartClock();   // TAP ランプを曲の BPM で点滅させる
@@ -6167,6 +6352,7 @@ function startScroll(){
 function stopScroll(){
   scrolling = false;
   scrollHold = false;
+  scrollWait = 0; drawCountIn(0);
   if (scrollHoldTimer){ clearTimeout(scrollHoldTimer); scrollHoldTimer = null; }
   if (scrollTimer) cancelAnimationFrame(scrollTimer);
   const b = document.getElementById('scrollBtn'); if (b) b.textContent='自動スクロール';
@@ -9152,17 +9338,27 @@ function buildSpeedCard(s, mode){
   bar.id = 'speedCard';
   bar.dataset.mode = mode;
   const close = `<span class="sp"></span><button class="mini" onclick="toggleSpeedCard(false)">閉じる</button>`;
-  const pct = scrollPctOf(s), withMetro = mode === 'all' && !isViewer, top = s.beat || 4;
+  const byBar = barModeOf(s), pct = byBar ? scrollAdjOf(s) : scrollPctOf(s), withMetro = mode === 'all' && !isViewer, top = s.beat || 4;
   bar.innerHTML = headLine(withMetro ? '速さ' : '自動スクロールの速さ', 'speed', close) +
     `<div class="sgrp">
       ${withMetro ? '<div class="sl" style="margin-bottom:4px">自動スクロール</div>' : ''}
       <div class="slider">
         <button class="nudge" onclick="bumpScrollPct(-1)" aria-label="遅く">−</button>
-        <input type="range" id="spdRange" min="1" max="${SCROLL_PCT_MAX}" value="${pct}" oninput="setScrollPct(this.value)">
+        <input type="range" id="spdRange" min="${byBar ? SCROLL_ADJ_MIN : 1}" max="${byBar ? SCROLL_ADJ_MAX : SCROLL_PCT_MAX}" value="${pct}" oninput="setScrollPct(this.value)">
         <button class="nudge" onclick="bumpScrollPct(1)" aria-label="速く">＋</button>
         <span class="bpm" id="spdOut">${pct} %</span>
       </div>
       <p class="hint" id="speedNote" style="margin-top:7px"></p>
+      ${barPlanOf(s).ok ? `<div class="spdrow">
+        <span class="sl">進み方</span>
+        <span class="picker cp"><button class="pk${byBar?' on':''}" onclick="setBarScroll(true)">小節に合わせる</button><button class="pk${byBar?'':' on'}" onclick="setBarScroll(false)">同じ速さ</button></span>
+      </div>` : ''}
+      <div class="spdrow">
+        <span class="sl">はじめに待つ</span>
+        <button class="nudge" onclick="bumpIntroSec(-1)" aria-label="待つ秒数を減らす">−1</button>
+        <span class="bpm" id="introOut">${introSecOf(s)} 秒</span>
+        <button class="nudge" onclick="bumpIntroSec(1)" aria-label="待つ秒数を増やす">＋1</button>
+      </div>
       ${withMetro ? `<div class="spdrow" id="bpmRow">
         <span class="sl">BPM</span>
         <button class="nudge" onclick="bumpBpm(-5)" aria-label="5 遅く">−5</button>
@@ -9174,7 +9370,7 @@ function buildSpeedCard(s, mode){
       <div class="spdrow">
         <span class="sl">拍子</span>
         <span class="picker cp">${[2,3,4,6].map(n=>
-          `<button class="pk${n===top?' on':''}" onclick="setBeatTop(${n})">${n}拍子</button>`).join('')}</span>
+          `<button class="pk bt${n===top?' on':''}" onclick="setBeatTop(${n})">${n}拍子</button>`).join('')}</span>
       </div>
       <p class="hint" style="margin-top:6px">BPM は下の「TAP」を曲に合わせて3回以上叩いても決められます。</p>` : ''}
     </div>`;
@@ -9783,7 +9979,7 @@ function openSongMenu(){
           <button class="mini" onclick="menuSize(0)">自動</button></span>
       </div>
       ${row('closePop();toggleSpeedCard()', '速さ・メトロノーム',
-          'スクロール ' + scrollPctOf(s) + '% · ' + s.bpm + ' BPM', 'speed')}
+          'スクロール ' + (barModeOf(s) ? '小節 ' + scrollAdjOf(s) : scrollPctOf(s)) + '% · ' + s.bpm + ' BPM', 'speed')}
     </div>
     ${isViewer ? '' : `
     <div class="msec" style="margin-top:14px">この曲<button class="qb" style="margin-left:7px;vertical-align:-3px"

@@ -349,7 +349,7 @@ function check(group, name, pass, detail){
     m.dispatchEvent(new TouchEvent(ty,{bubbles:true,touches:ty==='touchstart'?[tc]:[],changedTouches:[tc]}));
   }, type);
   const top = ()=>p.evaluate(()=>document.getElementById('main').scrollTop);
-  await p.evaluate(()=>startScroll());
+  await p.evaluate(()=>{ songs[0].introSec=0; startScroll(); });
   await p.waitForTimeout(600);
   await fire('touchstart');
   const m1 = await p.evaluate(()=>({scrolling, hold:scrollHold}));
@@ -531,7 +531,7 @@ function check(group, name, pass, detail){
   await p.evaluate(()=>{
     let t=''; for(let i=0;i<120;i++) t+='C       G\nあさのひかりのなかで'+i+'\n';
     const s=parseSheet(t);
-    Object.assign(s,{id:'r',title:'x',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2,scrollPct:100});
+    Object.assign(s,{id:'r',title:'x',text:t,bpm:100,key:'C',capo:0,folder:'A',transpose:0,v:2,sv:2,scrollPct:100,introSec:0});
     songs=[s]; openSongView('r','list'); document.getElementById('main').scrollTop=0; stopScroll();
   });
   await p.waitForTimeout(200);
@@ -1414,6 +1414,49 @@ function check(group, name, pass, detail){
   check('Z','上の帯に、見ているカポと決めた位置が出る。鳴るキーは同じ', vw.c0==='Key A | Capo 2 G' && /^Key A \| Capo 5 ?E ?（決めた位置 2）$/.test(vw.c5), vw.c0+' / '+vw.c5);
   check('Z','編集を開くと決めた値のまま。曲に戻っても見ているカポは残り、「決めた位置に戻す」で戻る', vw.ed==='2,G,G  C  D' && vw.again==='E A B' && vw.back==='G C D Key A | Capo 2 G null', vw.ed+' / '+vw.again+' / '+vw.back);
   check('Z','編集で保存したときや、決めたカポが変わったときは、決めた値から見る', vw.saved==='A D E Key A | Capo 0' && /Capo 1/.test(vw.other) && !/決めた位置/.test(vw.other), vw.saved+' / '+vw.other);
+
+  console.log('\n【Z】小節に合わせた自動スクロール・はじめに待つ（2027-01-02 追加）');
+  const bp = await p.evaluate(()=>{
+    const f=t=>{ const q=barPlan(t); return (q.ok?'':'×')+q.rows.map(r=>+r.bars.toFixed(2)).join(' '); };
+    return {
+      plain:f('Aメロ\n| C | G | Am | F\nあ\n| C\nい\n| F  G | C\nう'),
+      held:f('| A  |   | Bm\nあ\n| D | A |\nい\n| D | A\nう'),
+      close:f('| C | G | Am | F |\nあ\n| C | G |\nい\n| F | C |\nう'),
+      cont:f('| C | Am\nあ\n  D7 | F\nい\n| G\nう'),
+      nohead:f('C | G | Am | F\nあ\nC | G\nい\nF | G | C\nう'),
+      rep:f('| C | G  ×2\nあ\n| F | C\nい\n| F | C\nう'),
+      none:f('C   G\nあ\nAm  F\nい'), sym:f('｜ C ｜ G\nあ\n|| F | C\nい\n| F | C\nう'),
+    }; });
+  check('Z','小節の数：1行に4・1・2小節。空の小節は前のコードのまま、閉じる線は数えない', bp.plain==='4 1 2' && bp.held==='3 3 2' && bp.close==='4 2 2', JSON.stringify(bp));
+  check('Z','小節の途中で行が変わる曲は、1小節をコードの数で分ける。頭の線を書かない譜面・×2・二重線・全角の線も数える', bp.cont==='1.5 1.5 1' && bp.nohead==='4 2 3' && bp.rep==='4 2 2' && bp.sym==='2 2 2', JSON.stringify(bp));
+  check('Z','小節線のない曲は、今までどおり', bp.none.startsWith('×'), bp.none);
+  const bs = await p.evaluate(async ()=>{
+    const o={}, $=i=>document.getElementById(i), wait=ms=>new Promise(r=>setTimeout(r,ms)), main=$('main');
+    const T=Array.from({length:40},(_,i)=>(i%2?'| C\nみじかい':'| C | G | Am | F\nながいぎょう')+i).join('\n');
+    songs=[{id:'q',title:'q',artist:'',folder:'A',key:'C',capo:0,bpm:120,transpose:0,plays:0,v:2,sv:2,text:T},{id:'n',title:'n',artist:'',folder:'A',key:'C',capo:0,bpm:120,transpose:0,plays:0,v:2,sv:2,scrollPct:100,text:T.replace(/\| ?/g,'')}]; editing=null; openSong=null;
+    openSongView('q'); const s=songs[0]; stopScroll(); main.scrollTop=0;
+    const m=barMap(s); o.total=m.total; o.sec=+(1/barsPerSecOf(s)).toFixed(2); o.inv=[5,20,60].every(x=>Math.abs(barAt(m,barY(m,x))-x)<0.01);
+    const h=(a,b)=>barY0(m,b)-barY0(m,a); o.slow=Math.round(h(0,4)/4*100)/100 < h(4,5)/2;       // 4小節の行は、1小節あたりの動きが小さい
+    s.introSec=2; startScroll(); await wait(300); o.n1=$('countIn').innerText.replace(/\s+/g,' '); o.y1=main.scrollTop; o.stop=$('scrollBtn').textContent;
+    const c=$('countIn').getBoundingClientRect(), tabs=$('tabs').getBoundingClientRect(); o.place=c.right>innerWidth-30 && c.bottom<=tabs.top && c.bottom>tabs.top-30 && getComputedStyle($('countIn')).pointerEvents==='none';
+    await wait(1000); o.n2=$('countIn').innerText.replace(/\s+/g,' '); await wait(1000); o.gone=!$('countIn') && scrolling; o.pos=barPos>0 && barPos<0.6;
+    barPos=40; await wait(120); o.follow=Math.abs(main.scrollTop+m.line-barY(m,barPos))<12;
+    holdScroll(); main.scrollTop-=200; const y=main.scrollTop; await wait(60); scrollHold=false; await wait(120); o.move=Math.abs(main.scrollTop-y)<14 && barPos<39;
+    const b0=barPos; toggleLyricsOnly(); await wait(120); o.lyr=scrolling && !$('countIn') && Math.abs(barPos-b0)<0.5 && Math.abs(main.scrollTop+barMap(s).line-barY(barMap(s),barPos))<12; toggleLyricsOnly();
+    stopScroll(); startScroll(); await wait(60); o.mid=!$('countIn') && barPos>10; stopScroll();
+    main.scrollTop=0; startScroll(); await wait(100); stopScroll(); o.off=!$('countIn');
+    // 速さの窓
+    toggleSpeedCard('scroll'); bumpScrollPct(10); bumpIntroSec(3); o.adj=[s.scrollAdj,s.introSec,s.scrollPct===undefined,$('spdOut').textContent,$('introOut').textContent,$('bpmChip').innerText.replace(/\s+/g,' ')].join('/'); o.faster=+(1/barsPerSecOf(s)).toFixed(2); o.note=$('speedNote').innerText;
+    setBarScroll(false); o.same=[barModeOf(s),$('spdRange').max].join(); setBarScroll(true); o.again=[barModeOf(s),$('spdRange').max].join(); toggleSpeedCard(false); bumpIntroSec(99); o.max=s.introSec; bumpIntroSec(-99); o.min=s.introSec;
+    s.introSec=0; startScroll(); barPos=m.total-0.05; await wait(250); o.end=!scrolling;
+    openSongView('n'); toggleSpeedCard('scroll'); o.plain=[$('spdRange').max,$('speedCard').innerText.includes('進み方'),$('speedCard').innerText.includes('はじめに待つ')].join(); toggleSpeedCard(false);
+    songs[1].introSec=1; startScroll(); await wait(500); o.w0=main.scrollTop; await wait(1300); o.w1=main.scrollTop; stopScroll();
+    songs=[]; openSong=null; go('list'); return o; });
+  check('Z','4小節の行はゆっくり、1小節の行は早く進む。時間はテンポと拍子から', bs.total===100 && bs.sec===2 && bs.slow && bs.inv && bs.follow, JSON.stringify(bs));
+  check('Z','はじめに待つ：決めた秒数だけ、右下の TAP の上に数字が出て、0 になったら始まる。止めると消える', bs.n1==='2 弾き始めまで' && bs.n2==='1 弾き始めまで' && bs.y1===0 && bs.stop==='停止' && bs.place && bs.gone && bs.pos && bs.off, JSON.stringify([bs.n1,bs.n2,bs.place]));
+  check('Z','指で動かした所から続く。途中から始めるときは待たない。「歌詞のみ」にしても同じ所を進む', bs.move && bs.mid && bs.lyr, JSON.stringify([bs.move,bs.mid,bs.lyr]));
+  check('Z','速さ（小節 ○%）と待つ秒数を曲ごとに変えられる。「同じ速さ」にも戻せる', bs.adj==='110/5/true/110 %/5 秒/小節 110 % / 120 BPM' && bs.faster===1.82 && bs.same==='false,140' && bs.again==='true,150' && bs.max===20 && bs.min===0, bs.adj+' / '+bs.note);
+  check('Z','小節線のない曲も、待ってから今までの速さで進む。曲の終わりで止まる', bs.plain==='140,false,true' && bs.w0===0 && bs.w1>3 && bs.end, JSON.stringify([bs.plain,bs.w0,bs.w1,bs.end]));
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
