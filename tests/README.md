@@ -89,7 +89,7 @@ git diff tests/golden              # 何が変わったか確かめる
 | `ttidyline` `tmerge` | 取り込みの行の扱い・バージョンにまとめる（`ttidy` `ttidy2` `ttidy3` は「整理し直す」と一緒に 2026-12-19 に外した） |
 | `talign` `talign2` `thdr2` `tlook` `tflow` `tpop` `tmenu` `thelp` `tswipe` `tset` | 画面の見た目・配置・操作 |
 | `tdrive` `tdrive2` `tdrive3` `tsync` `tundef` `tstor` | ドライブへの書き出し・端末間同期・容量 |
-| `tmetro` `tvid` `tsound` `tvision` `tshot` `tshot2` | メトロノーム・動画・音源・文字起こし・画面写真 |
+| `tmetro` `tvid` `tsound` `tshot` `tshot2` | メトロノーム・動画・音源・文字起こし・画面写真 |
 | `tnew` `tmemo` `audit` `pure` `pure2` | 新規登録・メモ行・通し点検・計算だけのテスト（ブラウザを使わない） |
 
 ## 書き足すとき

@@ -2,6 +2,8 @@ const {chromium}=require('playwright');
 (async()=>{
   const b=await chromium.launch(); const p=await b.newPage({viewport:{width:980,height:1100}});
   const errs=[]; p.on('pageerror',e=>errs.push('PAGEERROR '+e.message));
+  await p.addInitScript(()=>{ try{ localStorage.setItem('visionKey','OLDKEY'); }catch(e){} });   // 前に鍵を入れていた人
+  const sent=[]; p.on('request',r=>{ if (/vision\.googleapis/.test(r.url())) sent.push(1); });
   await p.goto('file://'+__dirname+'/../index.html'); await p.waitForTimeout(800);
   await p.evaluate(()=>{ songs=[]; playlists=[]; go('new'); });
   await p.waitForTimeout(400);
@@ -23,20 +25,15 @@ const {chromium}=require('playwright');
   // 1枚外す
   await p.locator('.shot').nth(0).locator('.mini', {hasText:'×'}).click(); await p.waitForTimeout(300);
   console.log('外したあと:', await p.locator('.shot').count(), await p.evaluate(()=>shots.map(s=>s.name).join(',')));
-  // 設定の鍵欄
+  // Google の鍵を使う読み取りはやめた（2027-01-02）。鍵の欄はなく、前の鍵も消え、写真は外へ送らない
   await p.evaluate(()=>{ go('list'); toggleSettings(); }); await p.waitForTimeout(900);
-  console.log('鍵の欄:', await p.locator('#vkey').count());
-  await p.locator('#vkey').fill('TESTKEY123');
-  await p.locator('.mrow .act', {hasText:'入れる'}).click(); await p.waitForTimeout(600);
-  console.log('保存:', await p.evaluate(()=>localStorage.getItem('visionKey')), '/ visionKey():', await p.evaluate(()=>visionKey()));
-  await p.screenshot({path:'set2.png', clip:{x:0,y:0,width:980,height:560}});
-  // 新規登録の文言が切り替わるか
+  console.log('鍵の欄:', await p.locator('#vkey').count(), '/ 前に入れた鍵:', await p.evaluate(()=>localStorage.getItem('visionKey')));
   await p.evaluate(()=>go('new')); await p.waitForTimeout(400);
-  console.log('文言:', (await p.locator('#view .sub').allInnerTexts()).find(t=>t.includes('手書き')));
-  // 鍵を消す
-  await p.evaluate(()=>{ go('list'); toggleSettings(); }); await p.waitForTimeout(800);
-  await p.locator('.mrow .ghost', {hasText:'消す'}).click(); await p.waitForTimeout(500);
-  console.log('消したあと:', await p.evaluate(()=>localStorage.getItem('visionKey')));
+  console.log('文言:', (await p.locator('#view .sub').allInnerTexts()).find(t=>t.includes('手書き')).replace(/\s+/g,' '));
+  await p.evaluate(async ()=>{ window.loadLib = async ()=>{}; window.Tesseract = {recognize: async ()=>({data:{text:'C  G'}})};
+    const c=document.createElement('canvas'); c.width=60; c.height=40; const bl=await new Promise(r=>c.toBlob(r,'image/png'));
+    try{ await readImage(new File([bl],'x.png',{type:'image/png'})); }catch(e){} });
+  console.log('Google へ送った回数:', sent.length);
   console.log('errs', errs.filter(e=>e.startsWith('PAGEERROR')));
   await b.close();
 })();

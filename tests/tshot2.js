@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
   await p.waitForTimeout(400);
   // 読み取り部分だけ差し替えて、通しの流れを見る
   const res = await p.evaluate(async ()=>{
-    window.readImageAuto = async (file, onP)=>{
+    window.readImage = async (file, onP)=>{
       if (onP) onP(50, null);
       await new Promise(r=>setTimeout(r,120));
       if (onP) onP(100, null);
