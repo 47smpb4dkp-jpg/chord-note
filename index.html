@@ -517,6 +517,8 @@ textarea,input[type=text]{width:100%;background:var(--surface);color:var(--fg);b
 .aligned .at-s{color:var(--fg);font-weight:700}
 .aligned .at-b,.aligned .at-n{color:var(--fg-dim)}
 .aligned .at-m{color:var(--accent);opacity:.55;font-weight:700}
+.aligned .atx[contenteditable]{outline:none;cursor:text;caret-color:var(--accent);-webkit-user-select:text;user-select:text}
+.aligned .arow.rowon{background:var(--accent-soft)}
 .aligned .lntg{position:absolute;left:-30px;top:0;height:calc(1em * var(--edit-lh))}
 textarea{min-height:190px;resize:vertical;white-space:pre;overflow-wrap:normal;overflow-x:auto}
 .hint{font-size:.74rem;color:var(--fg-dim);line-height:1.6;margin:6px 0 0}
@@ -1891,7 +1893,9 @@ const HELP = {
     <p>コード譜のテキストを「コード譜」の欄に貼り付けると、<b>コード行と歌詞行を自動で振り分け</b>ます。
       全角英数・♭記号・中黒区切りはそのままで構いません。</p>
     <p>右の「表示の確認」は、実際に曲画面でどう出るかを<b>同じ文字・同じ桁</b>で見せています。
-      左の ＋ / ♪ を押すと、その行をコード行か歌詞行かに切り替えられます。</p>`],
+      左の ＋ / ♪ を押すと、その行をコード行か歌詞行かに切り替えられます。</p>
+    <p><b>歌詞の行をつなぐ・分ける</b>…「表示の確認」の歌詞を押して位置を決め、行の頭でバックスペース（または「つなぐ」）を押すと前の行とつながり、
+      途中でエンター（または「分ける」）を押すとそこで2行になります。コードは歌詞と一緒に動きます。歌詞の文字を直すのは「コード譜」の欄です。</p>`],
   fromsound: ['音から作る', `
     <p>音源を読み込むと、<b>コード進行・キー・テンポを解析</b>して譜面の下書きを作ります。
       曲画面の「音源」とは別もので、こちらは<b>譜面を作るため</b>の機能です。</p>
@@ -5353,7 +5357,7 @@ function renderInner(){
           <textarea id="eText" data-for="${esc(s.id)}" oninput="livePreview();chordSuggest()" onkeyup="chordSuggest()" onclick="chordSuggest()" onscroll="syncScroll('eText','editPrev')">${esc(s.text||'')}</textarea>
         </div>
         <div class="card sp-b">
-          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
+          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>${rowToolsHtml()}
             <button class="mini" id="prevAlign" onclick="togglePrevAlign()"></button></div>
           <div id="editPrev" onscroll="syncScroll('editPrev','eText')"></div>
         </div>
@@ -5696,7 +5700,7 @@ function renderInner(){
           <textarea id="bText" oninput="batchPreview()" onscroll="syncScroll('bText','bPrev')">${esc(b.text||'')}</textarea>
         </div>
         <div class="card sp-b">
-          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
+          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>${rowToolsHtml()}
             <button class="mini" id="prevAlign" onclick="togglePrevAlign()"></button></div>
           <div id="bPrev" onscroll="syncScroll('bPrev','bText')"></div>
         </div>
@@ -5767,7 +5771,7 @@ function renderInner(){
           <textarea id="draftText" oninput="draft.text=this.value;previewDraft();chordSuggest()" onkeyup="chordSuggest()" onclick="chordSuggest()" onscroll="syncScroll('draftText','draftPrev')" placeholder="Ｇ　Ａｍ　Ｂｍ　Ｃ&#10;恋心を隠したまんまで">${esc(draft.text)}</textarea>
         </div>
         <div class="card sp-b">
-          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>
+          <div class="hdrline"><label>表示の確認</label><span class="sp"></span>${rowToolsHtml()}
             <button class="mini" id="prevAlign" onclick="togglePrevAlign()"></button></div>
           <div id="draftPrev" onscroll="syncScroll('draftPrev','draftText')"></div>
         </div>
@@ -6426,6 +6430,11 @@ function renderAligned(song, opts){
     if (!line.length) tx.appendChild(document.createTextNode('\u00a0'));
     row.appendChild(tx);
     row.dataset.kind = kind;
+    row.dataset.line = i;
+    if (opts.lineToggle && kind === 'lyric'){      // 行をつなぐ・分けるために、選べるようにする
+      tx.contentEditable = 'true'; tx.spellcheck = false; tx.setAttribute('enterkeyhint', 'enter');
+      tx.setAttribute('autocapitalize', 'off'); tx.setAttribute('autocorrect', 'off');
+    }
     el.appendChild(row);
   });
   groupRows(el);
@@ -6485,6 +6494,176 @@ function toggleLineAt(i){
   ta.value = lines.join('\n');
   ta.dispatchEvent(new Event('input', {bubbles:true}));
 }
+
+/* ---- 「表示の確認」で、歌詞の行をつなぐ・分ける（2027-01-02 三好さんと相談して決めた形） ----
+   行の頭でバックスペース＝前の行とつなぐ。途中でエンター＝そこで分ける。文字そのものは書き換えられない。
+   コードは「左から何桁目か」で持っているので、歌詞と同じだけ桁を動かして、付いている文字から離れないようにする */
+const ROW_BOX = {editPrev:'eText', draftPrev:'draftText', bPrev:'bText'};
+const isMemoLine = l => /^[\s\u3000]*[(（][^)）]*[)）][\s\u3000]*$/.test(l);
+const isBarChunk = x => /^[|｜‖:：]+$/.test(x);
+const rowKind = l => l == null || !l.trim() ? 'blank' : isMemoLine(l) && lineKind(l) === 'lyric' ? 'memo' : lineKind(l);
+// コード行を、空白で区切ったかたまりと、その桁に分ける。中身の書き方には触らない
+function rowChunks(line){
+  const sm = stripMark(line), out = []; let col = 0, cur = null;
+  for (const ch of sm.body){
+    if (/[\s\u3000]/.test(ch)) cur = null;
+    else { if (!cur) out.push(cur = {col, x:''}); cur.x += ch; }
+    col += charWidth(ch);
+  }
+  return {list: out};
+}
+function rowChunkLine(list){
+  let s = '', w = 0;
+  list.forEach((c, i)=>{
+    const at = i ? Math.max(c.col, w + 1) : Math.max(0, c.col);
+    s += ' '.repeat(at - w) + c.x; w = at + dispWidth(c.x);
+  });
+  // @ は、付けないとコード行と読めないとき（小節線だけの行など）に付ける。@ のすぐ後ろの空白1つは桁に数えない
+  if (rowKind(s) === 'chord') return s;
+  return '@' + (/^\s/.test(s) ? ' ' : '') + s;
+}
+const rowPad = w => '\u3000'.repeat(Math.floor(w / 2)) + (w % 2 ? ' ' : '');
+const rowLead = l => /^[\s\u3000]*/.exec(l)[0];
+// i 行目の歌詞を、すぐ前の歌詞の行とつなぐ。{text, line, off} か {err}
+function joinRows(text, i){
+  const L = String(text).replace(/\r\n/g,'\n').split('\n');
+  if (rowKind(L[i]) !== 'lyric') return {err:'歌詞の行を選んでください'};
+  const cb = rowKind(L[i-1]) === 'chord' ? i - 1 : -1;
+  let j = (cb >= 0 ? cb : i) - 1;
+  while (j >= 0 && rowKind(L[j]) === 'blank') j--;
+  if (j < 0) return {err:'前に歌詞の行がありません'};
+  if (rowKind(L[j]) !== 'lyric') return {err:'見出しや間奏をまたいでは、つなげません'};
+  const ca = rowKind(L[j-1]) === 'chord' ? j - 1 : -1;
+  const A = ca >= 0 ? rowChunks(L[ca]) : {list:[]}, B = cb >= 0 ? rowChunks(L[cb]) : {list:[]};
+  let a = L[j].replace(/[\s\u3000]+$/, ''), b = L[i].replace(/[\s\u3000]+$/, '');
+  // 行の頭の余白は取る。小節線が入っている余白だけは、線の置き場所として残す
+  const lead = rowLead(b), lw = dispWidth(lead), f = B.list[0];
+  let cut = f && isBarChunk(f.x) ? Math.min(lw, f.col) : lw;
+  b = rowPad(lw - cut) + b.slice(lead.length);
+  const last = A.list[A.list.length-1];
+  if (f && last){                            // 前の行のコードが歌詞より長いときは、重ならないだけ間をあける
+    const lack = last.col + dispWidth(last.x) + 1 - (dispWidth(a) + Math.max(0, f.col - cut));
+    if (lack > 0) a += rowPad(lack);
+  }
+  const over = A.list.filter(c=>!isBarChunk(c.x)).pop();   // 歌詞の後ろで鳴らすコードは、つないだ歌詞の頭に来る
+  if (over && over.col > dispWidth(a)) a += rowPad(over.col - dispWidth(a));
+  if (/[A-Za-z0-9,.!?']$/.test(a) && /^[A-Za-z0-9]/.test(b)) a += ' ';      // 英語どうしは間をあける
+  const off = dispWidth(a), list = A.list.concat(B.list.map(c=>({x:c.x, col: off + Math.max(0, c.col - cut)})));
+  const from = ca >= 0 ? ca : j, put = (list.length ? [rowChunkLine(list)] : []).concat(a + b);
+  L.splice(from, i - from + 1, ...put);
+  return {text: L.join('\n'), line: from + put.length - 1, off: a.length + (b.length - b.replace(/^[\s\u3000]+/, '').length)};
+}
+// i 行目の歌詞を、off 文字目の前で2行に分ける
+function splitRow(text, i, off){
+  const L = String(text).replace(/\r\n/g,'\n').split('\n'), line = L[i];
+  if (rowKind(line) !== 'lyric') return {err:'歌詞の行を選んでください'};
+  const left = line.slice(0, off).replace(/[\s\u3000]+$/, ''); let right = line.slice(left.length);
+  if (!left || !right.trim()) return {err:'分けたい所（言葉の間）を押してください'};
+  const cl = rowKind(L[i-1]) === 'chord' ? i - 1 : -1, C = cl >= 0 ? rowChunks(L[cl]) : {list:[]};
+  const cw = dispWidth(left), one = C.list.filter(c=>c.col < cw), two = C.list.filter(c=>c.col >= cw);
+  // 次のコードのすぐ前の小節線は、コードと一緒に次の行へ
+  const bar = one[one.length-1];
+  if (bar && two.length && !isBarChunk(two[0].x) && isBarChunk(bar.x) && bar.col > 0 && two[0].col - bar.col <= dispWidth(bar.x) + 1) two.unshift(one.pop());
+  const gap = rowLead(right), gw = dispWidth(gap), f = two[0];
+  let sh = -cw;                               // 右の行のコードを動かす桁
+  if (!(f && f.col - cw < gw && f.col >= cw)){ // 間の空白に小節線やコードが無ければ、行の頭の余白を前の行とそろえる
+    const m = Math.max(dispWidth(rowLead(line)), f ? cw + gw - f.col : 0);
+    right = rowPad(m) + right.slice(gap.length); sh = m - cw - gw;
+  }
+  const put = [];
+  if (one.length) put.push(rowChunkLine(one));
+  put.push(left);
+  const nextBlank = rowKind(L[i+1]) === 'blank', prevBlank = rowKind(L[i-1]) === 'blank';
+  if (nextBlank && (cl >= 0 || prevBlank)) put.push('');
+  if (two.length) put.push(rowChunkLine(two.map(c=>({x:c.x, col:c.col + sh}))));
+  put.push(right);
+  const from = cl >= 0 ? cl : i;
+  L.splice(from, i - from + 1, ...put);
+  return {text: L.join('\n'), line: from + put.length - 1, off: rowLead(right).length};
+}
+let rowAt = null, rowUndo = [];              // いま選んでいる所と、戻すための控え
+function rowToolsHtml(){
+  const b = (id, t, h, fn) => `<button class="mini" id="${id}" title="${h}" onpointerdown="event.preventDefault()" onclick="${fn}" disabled>${t}</button>`;
+  return b('rowJoin', 'つなぐ', '選んだ歌詞の行を、前の行とつなぐ', 'rowDo(\'join\')')
+       + b('rowSplit', '分ける', '選んだ所で2行に分ける', 'rowDo(\'split\')') + b('rowBack', '戻す', 'つなぐ・分けるを1つ戻す', 'rowDoUndo()');
+}
+function rowBoxOf(){ return Object.keys(ROW_BOX).map(id=>document.getElementById(id)).find(Boolean) || null; }
+function rowTa(){ const x = rowBoxOf(); return x && document.getElementById(ROW_BOX[x.id]); }
+// いまの選び位置を読む。歌詞の行の中でなければ null
+function readRowAt(){
+  const sel = getSelection(); if (!sel || !sel.rangeCount) return null;
+  const n = sel.focusNode, e = n && (n.nodeType === 1 ? n : n.parentElement), tx = e && e.closest('.atx[contenteditable]');
+  if (!tx) return null;
+  const r = document.createRange(); r.selectNodeContents(tx); r.setEnd(sel.focusNode, sel.focusOffset);
+  return {line: +tx.parentElement.dataset.line, off: r.toString().length, sel: !sel.isCollapsed};
+}
+function drawRowTools(){
+  const set = (id, on) => { const b = document.getElementById(id); if (b) b.disabled = !on; };
+  const ta = rowTa(), u = rowUndo[rowUndo.length-1];
+  set('rowJoin', rowAt); set('rowSplit', rowAt); set('rowBack', ta && u && u.after === ta.value);
+  document.querySelectorAll('.arow.rowon').forEach(x=>x.classList.remove('rowon'));
+  const row = rowAt && rowBoxOf() && rowBoxOf().querySelector(`.arow[data-line="${rowAt.line}"]`);
+  if (row) row.classList.add('rowon');
+}
+function putRowText(text, at){
+  const ta = rowTa(), y = ta.scrollTop, x = ta.scrollLeft;
+  ta.value = text; ta.scrollTop = y; ta.scrollLeft = x;
+  ta.dispatchEvent(new Event('input', {bubbles:true}));
+  rowAt = at || null;
+  const tx = at && rowBoxOf().querySelector(`.arow[data-line="${at.line}"] .atx[contenteditable]`);
+  if (tx){
+    tx.focus({preventScroll:true});
+    try{ getSelection().collapse(tx.firstChild, Math.min(at.off, tx.textContent.length)); }catch(e){}
+  }
+  drawRowTools();
+}
+function rowDo(what, line, off){
+  const ta = rowTa(); if (!ta) return;
+  if (line == null){ if (!rowAt) return; line = rowAt.line; off = rowAt.off; }
+  const r = what === 'join' ? joinRows(ta.value, line) : splitRow(ta.value, line, off);
+  if (r.err){ alertShare(r.err); return; }
+  rowUndo.push({before: ta.value, after: r.text, line, off}); if (rowUndo.length > 50) rowUndo.shift();
+  putRowText(r.text, r);
+}
+function rowDoUndo(){
+  const ta = rowTa(), u = rowUndo[rowUndo.length-1];
+  if (!ta || !u || u.after !== ta.value) return;
+  rowUndo.pop(); putRowText(u.before, u);
+}
+const inRowText = e => e.target && e.target.closest && e.target.closest('.atx[contenteditable]');
+document.addEventListener('selectionchange', ()=>{
+  const a = readRowAt(); if (!a && !rowAt) return;
+  const ae = document.activeElement;
+  if (!a && ae && ae.closest && ae.closest('.hdrline')) return;
+  rowAt = a; drawRowTools();
+});
+// 行の頭か（余白の中も頭とみる）
+function rowHead(a){ const tx = rowBoxOf().querySelector(`.arow[data-line="${a.line}"] .atx`); return !a.sel && a.off <= rowLead(tx.textContent).length; }
+function rowKey(e, kind){
+  const a = readRowAt(); e.preventDefault(); if (!a) return;
+  if (kind === 'enter') rowDo('split', a.line, a.off);
+  else if (rowHead(a)) rowDo('join', a.line, a.off);
+}
+document.addEventListener('keydown', e=>{
+  if (!inRowText(e) || e.isComposing) return;
+  if (e.key === 'Enter') rowKey(e, 'enter');
+  else if (e.key === 'Backspace') rowKey(e, 'back');
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); rowDoUndo(); }
+});
+// 画面のキーボード用。つなぐ・分ける以外の入力は受け付けない
+document.addEventListener('beforeinput', e=>{
+  if (!inRowText(e)) return;
+  if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') rowKey(e, 'enter');
+  else if (e.inputType === 'deleteContentBackward') rowKey(e, 'back');
+  else e.preventDefault();
+});
+// 止められない入力（かな変換の途中など）が入ったら、元の文字で出し直す
+function rowRestore(e){
+  if (!inRowText(e) || e.isComposing) return;
+  const ta = rowTa(), a = rowAt; if (ta) putRowText(ta.value, a);
+}
+document.addEventListener('input', rowRestore);
+document.addEventListener('compositionend', e=>{ if (inRowText(e)) setTimeout(()=>{ const ta = rowTa(); if (ta) putRowText(ta.value, rowAt); }, 0); });
 
 // 上下（または左右）のスクロールを合わせる
 let _syncing = false;

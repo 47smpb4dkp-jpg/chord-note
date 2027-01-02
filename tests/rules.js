@@ -1286,6 +1286,35 @@ function check(group, name, pass, detail){
   check('Z','余韻がうねらない（ビヨヨヨンとならない）', sd.wob<1, String(sd.wob));
   check('Z','次のコードを弾くと、使わない弦の前の音は止まる。止めると全部消える', sd.six===6 && sd.four===4 && sd.muted && sd.empty, JSON.stringify(sd));
 
+  console.log('\n【Z】「表示の確認」で歌詞の行をつなぐ・分ける（2027-01-02 追加）');
+  await setup('| Am     | F\nあさのひかり\n\n        | G\nのなかで  きみが\n\nサビ\n| C\nわらう');
+  const rw = await p.evaluate(()=>{
+    const ta=()=>document.getElementById('eText').value, o={}, t0=ta();
+    // コードが、歌詞の何文字目に付いているか
+    const sig=t=>{ const L=t.split('\n'); let n=0; const c=[]; L.forEach((l,i)=>{ const k=rowKind(l);
+      if (k==='chord') rowChunks(l).list.forEach(x=>{ let w=0,m=0; for (const y of (rowKind(L[i+1])==='lyric'?L[i+1]:'')){ if(w>=x.col) break; if(y.trim()) m++; w+=charWidth(y); } c.push(x.x+(isBarChunk(x.x)?'':'@'+(n+m))); });
+      else if (k==='lyric') n+=l.replace(/\s/g,'').length; }); return c.join(' '); };
+    const s0=sig(t0), L=t0.split('\n'); o.bad=[]; o.n=0;
+    const i=L.findIndex(l=>l.startsWith('のなかで')), j=joinRows(t0,i);
+    o.join=j.text; o.same=sig(j.text)===s0;
+    L.forEach((l,i)=>{ if(rowKind(l)!=='lyric') return; for(let k=1;k<l.length;k++){ const r=splitRow(t0,i,k); if(r.err) continue; o.n++; if(sig(r.text)!==s0) o.bad.push(l.slice(0,k)); } });
+    o.over=joinRows(t0, L.findIndex(l=>l==='わらう')).err; o.first=joinRows(t0,1).err;
+    o.edit=[...document.querySelectorAll('#editPrev .arow')].every(r=>(r.querySelector('.atx').contentEditable==='true')===(r.dataset.kind==='lyric'));
+    return o;
+  });
+  const rowTap = async (t,key)=>{ await p.locator('#editPrev .arow',{hasText:t}).first().locator('.atx').click(); await p.keyboard.press(key); await p.waitForTimeout(60); };
+  const row0=(await snap()).text;
+  await rowTap('のなかで','Home'); await p.keyboard.press('Backspace'); const row1=(await snap()).text;
+  await p.keyboard.press('Enter'); const row2=(await snap()).text;
+  await p.evaluate(()=>{ rowDoUndo(); rowDoUndo(); }); const row3=(await snap()).text;
+  await rowTap('のなかで','End'); await p.keyboard.type('abc'); await p.keyboard.press('Backspace'); const row4=(await snap()).text;
+  check('Z','つなぐと1行になり、コードは付いていた文字から離れない', rw.same && rw.join.includes('あさのひかりのなかで'), JSON.stringify(rw.join));
+  check('Z','どこで分けても、コードは付いていた文字から離れない', rw.n>10 && rw.bad.length===0, rw.n+' か所 '+JSON.stringify(rw.bad));
+  check('Z','見出しをまたいだり、最初の行より前とはつながない', /見出し/.test(rw.over) && /ありません/.test(rw.first), rw.over+' / '+rw.first);
+  check('Z','確認の窓で選べるのは歌詞の行だけ', rw.edit);
+  check('Z','行の頭のバックスペースでつながり、エンターで分かれ、戻すで元に戻る', row1===rw.join && row2!==row1 && row3===row0, JSON.stringify([row1,row2,row3===row0]));
+  check('Z','確認の窓では、歌詞の文字は打っても消しても変わらない', row4===row0, JSON.stringify(row4));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }
