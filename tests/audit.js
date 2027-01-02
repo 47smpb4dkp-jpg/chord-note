@@ -38,8 +38,8 @@ r.startsWith('@') ? ok('行の切り替え','歌詞行→コード行にでき�
 // ---- 4. カポの上限が画面ごとに違わないか ----
 r = await E(()=>{
   const s=songs[0]; s.capo=0; openSong=s.id; editing=null;
-  let hdr=0; for(let i=0;i<14;i++){ capo(1); } hdr=s.capo;
-  s.capo=0; setCapo(12); const pick=s.capo;
+  let hdr=0; for(let i=0;i<14;i++){ capo(1); } hdr=seenCapoOf(s);
+  s.capo=0; setCapo(12); const pick=seenCapoOf(s);
   return {hdr, pick};
 });
 r.hdr===r.pick ? ok('カポの上限','どの画面でも同じ')

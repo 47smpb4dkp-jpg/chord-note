@@ -1705,7 +1705,7 @@ function keyNoteHtml(s){
   const text = niceKey(s, shiftKey(s.key, capoBaseOf(s) === 'play' ? -textCapoOf(s) : 0));
   return p(`<b>${esc(own)}</b> の形を${n < 0 ? tuneWord(n) + 'チューニング（' + capoName(n) + '）' : capoName(n)}で弾いて、<b>${esc(ringKeyOf(s))}</b> で鳴ります。${
     sameKeyName(text, own) ? '' : `下のコード譜の文字は <b>${esc(text)}</b> で書いてあります。`}`)
-    + (n < 0 ? '<button class="mini" style="margin-top:7px" onclick="openNoTune(\'edit\')">チューニングを変えずに弾く</button>' : '');
+    + (n < 0 ? '<button class="mini" style="margin-top:7px" onclick="openNoTune()">チューニングを変えずに弾く</button>' : '');
 }
 // 情報欄（ジャンル／BPM／キー／カポ／♯♭）。曲の編集と新規登録で共通
 function editInfoRow(s){
@@ -1718,7 +1718,7 @@ function editInfoRow(s){
         <button class="pkbig" id="capoBtn" onclick="openEditCapoPick()">${capoBtnLabel(s)}</button></div>
       <span class="op">＝</span>
       <div class="field"><label>鳴るキー</label>
-        <button class="pkbig calc" id="soundBox" onclick="openPitchPick('edit')">${soundBoxLabel(s)}</button></div>
+        <button class="pkbig calc" id="soundBox" onclick="openPitchPick()">${soundBoxLabel(s)}</button></div>
     </div>
     <div class="erow">
       <div class="field"><label>原曲キー</label>
@@ -1885,6 +1885,8 @@ const HELP = {
     <p><b>自分用キー</b>…自分が押さえるコードのキーです。譜面が G・C・D なら G。</p>
     <p><b>カポ</b>…付ける位置です。変えるときに、<b>鳴る音はそのまま</b>（押さえるコードが変わる）か、
       <b>コードはそのまま</b>（歌う高さが変わる）かを選べます。</p>
+    <p><b>曲の画面のカポ</b>…弾くときに動かすためのものです。鳴る音はそのままで、コードだけが変わります。
+      編集画面で決めたキーとカポは変わらず、「決めた位置に戻す」でいつでも戻せます。キーは、曲の画面では見るだけです。</p>
     <p><b>鳴るキー</b>…実際に聞こえるキーです。自動で出ます。G の形をカポ2で弾けば A です。</p>
     <p><b>歌う高さを選ぶ</b>…「鳴るキー」か、カポの窓の「歌う高さで選ぶ」を押します。「半音 低く」「1音 低く」などから選ぶと、
       カポの位置が決まります。押さえるコードは変わりません。</p>
@@ -2096,7 +2098,7 @@ function openEditCapoPick(){
       onclick="pickEditCapo(${n})">${n===0?'なし':capoNum(n)}<i>${n < 0 ? tuneWord(n) + ' ' : ''}${esc(pl||'')}</i></button>`;
   };
   popPick('カポを選ぶ', '位置を選ぶと、音とコードのどちらをそのままにするかを聞きます。',
-    capoTopHtml(s, 'edit') + `<div class="picker kp"><span class="kprow">${[-2,-1,0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
+    capoTopHtml(s) + `<div class="picker kp"><span class="kprow">${[-2,-1,0,1,2,3,4,5,6,7,8,9,10,11,12].map(chip).join('')}</span></div>
      <p class="hint">小さい字は弾くときの形です。1〜12 は、いまの鳴る音（${esc(ringKeyOf(s))}）を変えない形です。枠の色が付いているのが押さえやすい形です。
        −1・−2 は、ギターを半音・1音 低くチューニングして弾く曲のためのものです。</p>`);
 }
@@ -2152,27 +2154,23 @@ function askCard(title, chords, note, js){
 }
 /* ---- 歌う高さを選ぶ・カポ −1／−2（2027-01-02 三好さんと見本を見て決めた形） ----
    カポ −1・−2 は、ギターを半音・1音 低くチューニングして弾く曲。数え方はカポと同じで、鳴るキーがその分だけ低い。
-   v は 'edit'（編集画面）か 'song'（曲の画面）。どちらで開いても同じ窓を出す */
-function pitchOn(v){
-  if (v === 'song'){
-    const s = songs.find(x=>x.id===openSong);
-    return s && {s, text: s.text || '', sound: 'setCapo', shape: 'setCapoKeepShape'};
-  }
+   歌う高さやキーが変わるので、編集の画面（曲の編集・新規登録・「中身を見る」）だけに出す */
+function pitchOn(){
   const s = curEdit(), ta = curEditText();
-  return s && {s, text: ta ? ta.value : s.text || '', sound: 'setEditCapo', shape: 'setEditCapoKeepShape'};
+  return s && {s, text: ta ? ta.value : s.text || ''};
 }
 // カポ n を選んだときの形。−1・−2 は、カポなし（か −1・−2）からならコードを変えないので、今の形のまま
 function capoShapeAt(s, n){
   return n < 0 && (parseInt(s.capo,10) || 0) <= 0 ? ownKeyOf(s) : niceKey(s, shiftKey(soundKeyOf(s), -n));
 }
 // カポの窓の上に出すボタン
-function capoTopHtml(s, v){
-  return `<div class="btnrow" style="margin:0 0 10px"><button class="act" onclick="openPitchPick('${v}')">歌う高さで選ぶ</button>${
-    (parseInt(s.capo,10) || 0) < 0 ? `<button class="ghost" onclick="openNoTune('${v}')">チューニングを変えずに弾く</button>` : ''}</div>`;
+function capoTopHtml(s){
+  return `<div class="btnrow" style="margin:0 0 10px"><button class="act" onclick="openPitchPick()">歌う高さで選ぶ</button>${
+    (parseInt(s.capo,10) || 0) < 0 ? `<button class="ghost" onclick="openNoTune()">チューニングを変えずに弾く</button>` : ''}</div>`;
 }
 // 押さえるコードは同じまま、歌う高さを階段から選ぶ。選ぶとカポの位置が決まる
-function openPitchPick(v){
-  const o = pitchOn(v); if (!o) return;
+function openPitchPick(){
+  const o = pitchOn(); if (!o) return;
   const s = o.s;
   if (!hasKey(s)){ needKeyFirst(); return; }
   const own = ownKeyOf(s), c = parseInt(s.capo,10) || 0, orig = origKeyOf(s), up = keyUp(own, orig);
@@ -2186,7 +2184,7 @@ function openPitchPick(v){
   popPick('どの高さで歌いますか？', up == null ? '原曲キーが未設定なので、今の高さとくらべています。' : `原曲キー ${niceKey(s, orig)} の曲`,
     `<p class="stepnote">どれを選んでも、押さえるコードは <b>${esc(own)} の形</b> のまま</p>
     <div class="steps">${rows.map((r, i)=>`<button class="stepb${r.n === c ? ' on' : ''}" data-capo="${r.n}"
-      style="margin-left:${i * 7}px;margin-right:${(last - i) * 7}px" onclick="${o.shape}(${r.n})"><span><b>${
+      style="margin-left:${i * 7}px;margin-right:${(last - i) * 7}px" onclick="setEditCapoKeepShape(${r.n})"><span><b>${
       r.d ? STEP_WORD[Math.abs(r.d)] + (r.d > 0 ? ' 高く' : ' 低く') : word + 'と同じ高さ'}</b><i>鳴るキー ${
       esc(niceKey(s, shiftKey(soundKeyOf(s), r.n - c)))}</i></span><em>${capoName(r.n)}${r.n < 0 ? `<i>${tuneWord(r.n)}</i>` : ''}</em></button>`).join('')}</div>
     <p class="hint" style="margin-top:8px">高くて歌いにくいときは下の段、低くて歌いにくいときは上の段を選びます。</p>`);
@@ -2195,8 +2193,8 @@ function openPitchPick(v){
   if (on) box.scrollTop = on.offsetTop - (box.clientHeight - on.offsetHeight) / 2;
 }
 // 半音下げ・1音下げの曲を、ふつうのチューニングのまま弾く形を並べる
-function openNoTune(v){
-  const o = pitchOn(v); if (!o) return;
+function openNoTune(){
+  const o = pitchOn(); if (!o) return;
   const s = o.s, c = parseInt(s.capo,10) || 0;
   if (!hasKey(s) || c >= 0) return;
   const marks = easyCapoMarks(s, o.text), key = n => niceKey(s, shiftKey(soundKeyOf(s), -n));
@@ -2210,23 +2208,23 @@ function openNoTune(v){
   popPick('チューニングを変えずに弾く', `${tuneWord(c)}の曲です。ふつうのチューニングのままで弾けます。`,
     `<p class="asksub">${d === 0 ? '原曲' : '今'}と同じ高さで弾く</p>`
     + ns.slice(0, 3).map(n=>askCard(`${capoName(n)} で ${esc(key(n))} の形`, shapePreview(s, o.text, c - n, key(n)),
-        `鳴るのは ${esc(ring)}。${d === 0 ? '原曲と同じ' : '今と同じ'}`, `${o.sound}(${n})`)).join('')
+        `鳴るのは ${esc(ring)}。${d === 0 ? '原曲と同じ' : '今と同じ'}`, `setEditCapo(${n})`)).join('')
     + '<p class="asksub">コードはそのままで弾く</p>'
-    + askCard(`カポなしで ${esc(ownKeyOf(s))} の形`, shapePreview(s, o.text, 0, ownKeyOf(s)), `鳴るのは ${esc(up)}。${far}`, `${o.shape}(0)`));
+    + askCard(`カポなしで ${esc(ownKeyOf(s))} の形`, shapePreview(s, o.text, 0, ownKeyOf(s)), `鳴るのは ${esc(up)}。${far}`, 'setEditCapoKeepShape(0)'));
 }
 // カポなし（か −1・−2）から −1・−2 を選んだとき。コードは変えずに、鳴るキーだけ下げる。聞かずに変えて、次にできることを見せる
-function pickDownTune(v, n){
-  const o = pitchOn(v); if (!o) return false;
+function pickDownTune(n){
+  const o = pitchOn(); if (!o) return false;
   const c = parseInt(o.s.capo,10) || 0;
   if (n >= 0 || c > 0 || n === c || !hasKey(o.s)) return false;
-  if (v === 'song') setCapoKeepShape(n); else setEditCapoKeepShape(n);
+  setEditCapoKeepShape(n);
   popPick(capoName(n) + 'にしました', `${tuneWord(n)}チューニングの曲です。コードはそのままで、鳴るキーは ${ringKeyOf(o.s)} です。`,
-    `<div class="btnrow"><button class="act" onclick="openNoTune('${v}')">チューニングを変えずに弾く</button>
+    `<div class="btnrow"><button class="act" onclick="openNoTune()">チューニングを変えずに弾く</button>
       <button class="ghost" onclick="closePop()">このまま使う</button></div>
      <p class="hint">ギターを${tuneWord(n)}にして弾くなら「このまま使う」を選びます。</p>`);
   return true;
 }
-// カポを変えるときの2択。編集画面と曲の画面で同じもの
+// 編集画面でカポを変えるときの2択。曲の画面では聞かない（いつも、鳴る音はそのまま）
 function askCapo(s, text, n, soundJs, shapeJs){
   const c = parseInt(s.capo,10) || 0, name = capoName(n).replace(' ', '');
   const own = ownKeyOf(s), to = niceKey(s, shiftKey(soundKeyOf(s), -n)), ring = niceKey(s, shiftKey(soundKeyOf(s), n - c));
@@ -2238,7 +2236,7 @@ function pickEditCapo(n){
   const s = curEdit(); if (!s) return;
   if (!hasKey(s)){ needKeyFirst(); return; }
   const ta = curEditText(), text = ta ? ta.value : s.text;
-  if (pickDownTune('edit', n)) return;
+  if (pickDownTune(n)) return;
   // いまと同じカポなら聞くことが無い（文字が別のカポ用なら、今のカポの形に書き直す）
   if (n === (parseInt(s.capo,10)||0) || !shapePreview(s, text, 0, '')){ setEditCapo(n); return; }
   askCapo(s, text, n, `setEditCapo(${n})`, `setEditCapoKeepShape(${n})`);
@@ -3410,7 +3408,7 @@ const FB_CONFIG = {
 };
 
 // このファイルの版。差し替えたかどうかの目印になる
-const APP_BUILD = 'V270102-18';
+const APP_BUILD = 'V270102-19';
 
 let fb = null, fbUser = null, fbUnsub = null, syncState = 'off', pushTimer = null;
 let syncPaused = false;   // まとめ消しの最中だけ true。消しかけの状態が戻ってくるのを防ぐ
@@ -5488,7 +5486,8 @@ function renderInner(){
     if (!s){ openSong = null; render(); return; }
     // s.key は「鳴る音」のキー。カポを動かしても変わらない
     const soundKey = soundKeyOf(s);
-    const playKey  = playKeyOf(s);
+    const sv = seenSong(s);                // 見ているカポに合わせた写し。曲そのもの（s）は変えない
+    const playKey  = playKeyOf(sv);
     // いま何曲目かを出す。1曲だけのときはページめくりを隠す
     const ni = navIds.indexOf(openSong);
     const navPos = (ni >= 0 && navIds.length > 1) ? {i: ni, n: navIds.length} : null;
@@ -5513,10 +5512,11 @@ function renderInner(){
           ${navPos.i < navPos.n - 1 ? '' : 'disabled'}>›</button>` : ''}
       </div>
       <div class="meta">
-        <button class="chipbtn tap" onclick="openKeyPick()" aria-label="キーを選ぶ">
+        <button class="chipbtn tap" onclick="openKeyPick()" aria-label="キーを見る">
           Key <b>${esc(soundKey||'未設定')}</b></button>
         <button class="chipbtn tap" onclick="openCapo()" aria-label="カポを選ぶ">
-          Capo <b>${capoNum(s.capo)}</b>${playKey && (s.capo||0) ? `<i>${esc(playKey)}</i>` : ''}</button>
+          Capo <b>${capoNum(sv.capo)}</b>${playKey && (sv.capo||0) ? `<i>${esc(playKey)}</i>` : ''}${
+            sv !== s ? `<i>（決めた位置 ${capoNum(s.capo)}）</i>` : ''}</button>
         <button class="chipbtn tap${speedOpen?' on':''}" id="bpmChip" onclick="toggleSpeedCard()"
           aria-label="速さを変える">${speedChipHtml(s)}</button>
         <button class="act" id="scrollBtn" onclick="toggleScroll()">${scrolling?'停止':'自動スクロール'}</button>
@@ -5546,7 +5546,7 @@ function renderInner(){
     loadAudioSlot(s);
     }
 
-    const sheetEl = renderSheet(s, {lyricsOnly});
+    const sheetEl = renderSheet(sv, {lyricsOnly});
     sheetEl.addEventListener('click', tapScroll);
     view.appendChild(sheetEl);
     applySheetLook();
@@ -5673,7 +5673,7 @@ function renderInner(){
     if (!isViewer && fbUser && !selectMode){
       html += `<div class="card" style="margin-top:6px">
         <h2>共有</h2>
-        <p class="sub">リンクを渡すと、相手はログインなしで譜面を見られます。相手の画面で移調やカポも変えられます。
+        <p class="sub">リンクを渡すと、相手はログインなしで譜面を見られます。相手の画面でカポも動かせます。
           全体の共有には、セットリストとマイコードも一緒に乗ります。</p>
         <div class="btnrow"><button class="act" onclick="shareAll()">楽曲リスト全体の共有リンクを作る</button></div>
         <div class="secthead" style="margin-top:18px">共有中のリンク</div>
@@ -5951,104 +5951,76 @@ function needKeyPop(id, name){
   popPick(name, '自分用キーが未設定なので、ここでは変えられません。',
     isViewer ? '' : `<button class="act" onclick="closePop();editSong('${id}')">編集で自分用キーを選ぶ</button>`);
 }
-// キーを選ぶ画面。選んだキーで鳴るように移調する
+/* 曲の画面では、曲のデータを変えない（2027-01-02 三好さん：ここで変えられると、キーとコードが崩れる原因になる）。
+   キーは見るだけ。変えるのは編集画面 */
+function goEditHtml(s){
+  return isViewer ? '' : `<button class="ghost" onclick="closePop();editSong('${s.id}')">編集画面を開く</button>`;
+}
 function openKeyPick(){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
-  if (!hasKey(s)){ needKeyPop(s.id, 'キーを選ぶ'); return; }
-  const now = soundKeyOf(s);
-  const minor = /m$/.test(normTok(String(now||'')));
-  const list = minor ? KEY_MINOR : KEY_MAJOR;
-  const same = k => normTok(k).toLowerCase() === normTok(String(now||'')).toLowerCase();
-  document.getElementById('popName').textContent = 'キーを選ぶ';
-  document.getElementById('popDesc').textContent =
-    `いま ${now || '—'} で鳴ります。選ぶとその音で鳴るように移調します（カポはそのまま）。`;
-  document.getElementById('popGrid').innerHTML = `<div style="flex:1 1 100%">
-    <div class="picker kp"><span class="kprow">${
-      list.map(k=>`<button class="pk${same(k)?' on':''}" onclick="pickKey('${k}')">${k}</button>`).join('')
-    }</span></div>
-    <p class="hint">元のキーは ${esc(s.key || '—')} です。
-      ${s.transpose ? `いま ${s.transpose > 0 ? '+' : ''}${s.transpose} 半音ずらしています。` : ''}</p>
-    <div class="btnrow" style="margin-top:10px">
-      ${s.transpose ? '<button class="ghost" onclick="pickKeyReset()">元のキーに戻す</button>' : ''}
-    </div></div>`;
-  document.getElementById('pop').hidden = false;
+  if (!hasKey(s)){ needKeyPop(s.id, 'キー'); return; }
+  const o = origKeyOf(s), n = parseInt(s.capo,10) || 0;
+  popPick('この曲のキー', 'ここでは見るだけです。キーは編集画面で決めます。',
+    `<p class="stepnote" style="line-height:1.8">鳴るキー <b>${esc(ringKeyOf(s))}</b>　＝　自分用キー <b>${esc(ownKeyOf(s))}</b> ＋ ${capoName(n)}${
+      o ? `<br>原曲キー <b>${esc(niceKey(s, o))}</b>（${origDiffText(s)}）` : ''}</p>${
+      s.transpose ? `<p class="hint">前に、この画面で ${Math.abs(s.transpose)} 半音 ${s.transpose > 0 ? '高く' : '低く'}ずらしてあります。</p>` : ''}
+    <div class="btnrow">${goEditHtml(s)}${
+      s.transpose ? '<button class="ghost" onclick="pickKeyReset()">ずらす前のキーに戻す</button>' : ''}</div>`);
 }
-function pickKey(k){
-  const s = songs.find(x=>x.id===openSong); if (!s) return;
-  const from = pc(normTok(String(s.key||'C')).replace(/m$/,''));
-  const to   = pc(normTok(k).replace(/m$/,''));
-  if (from >= 0 && to >= 0){
-    let d = (to - from + 12) % 12;
-    if (d > 6) d -= 12;                 // 近い方へ回す
-    s.transpose = d;
-  }
-  persist(); closePop(); render();
-}
+// 前の版では、曲の画面でキーをずらせた。その分（s.transpose）が残っている曲を、元に戻す
 function pickKeyReset(){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   s.transpose = 0; persist(); closePop(); render();
+}
+
+/* 曲の画面のカポ。編集画面で決めたカポ（s.capo）は変えず、見ているカポだけを端末に覚える。
+   鳴る音は同じで、コードだけが変わる。{曲のid: {n: 見ているカポ, base: そのとき編集で決まっていたカポ}}
+   編集でカポが変わったら base が合わなくなるので、決めた値に戻る */
+let capoSeen = {};
+try{ capoSeen = JSON.parse(devGet('cn_capoSeen')) || {}; }catch(e){}
+function seenCapoOf(s){
+  const c = parseInt(s.capo,10) || 0, v = capoSeen[s.id];
+  return v && v.base === c && hasKey(s) ? v.n : c;
+}
+// 曲の画面に出すための写し。カポを動かしていなければ、曲そのもの
+function seenSong(s){
+  const n = seenCapoOf(s);
+  return n === (parseInt(s.capo,10) || 0) ? s : {...s, capo: n, textCapo: textCapoOf(s)};
+}
+function keepSeen(){
+  if (isViewer) return;              // 閲覧中は相手の端末に何も残さない
+  const alive = new Set(songs.map(x=>x.id));
+  Object.keys(capoSeen).forEach(id=>{ if (!alive.has(id)) delete capoSeen[id]; });
+  devSet('cn_capoSeen', Object.keys(capoSeen).length ? JSON.stringify(capoSeen) : null);
 }
 
 // カポを選ぶ画面。何カポで何の押さえ方になるかを並べて見せる
 function openCapo(){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   if (!hasKey(s)){ needKeyPop(s.id, 'カポを選ぶ'); return; }
-  const sound = shiftKey(s.key, s.transpose || 0);
-  const rows = [], marks = easyCapoMarks(s, s.text || '');
-  for (let n = CAPO_MIN; n <= 12; n++){
-    const play = n < 0 ? capoShapeAt(s, n) : shiftKey(sound, -n);
-    rows.push({n, play, easy: marks[n], cur: n === (s.capo||0)});
-  }
-  const easy = rows.filter(r=>r.easy && r.n > 0);
-  document.getElementById('popName').textContent = 'カポを選ぶ';
-  document.getElementById('popDesc').textContent =
-    `この曲は ${sound || '—'} で鳴ります。位置を選ぶと、音とコードのどちらをそのままにするかを聞きます。` +
-    (easy.length ? `　押さえやすいのは ${easy.map(r=>'カポ'+r.n+'（'+r.play+'）').join('、')} です。` : '');
-  document.getElementById('popGrid').innerHTML = `<div style="flex:1 1 100%">${capoTopHtml(s, 'song')}
-    <div class="capolist">${rows.map(r=>`
-      <button class="capor${r.cur?' on':''}${r.easy?' easy':''}" onclick="pickCapo(${r.n})">
-        <span class="cn">${capoName(r.n)}</span>
-        <span class="cp">${esc(r.play || '—')}</span>
-        <span class="ce">${r.n < 0 ? tuneWord(r.n) + 'チューニング' : r.easy ? '押さえやすい' : ''}</span>
+  const c = parseInt(s.capo,10) || 0, now = seenCapoOf(s), marks = easyCapoMarks(s, s.text || '');
+  const ns = [0,1,2,3,4,5,6,7,8,9,10,11,12];
+  if (c < 0) ns.unshift(c);              // 半音下げ・1音下げの曲は、決めた位置も並べる
+  popPick('カポを動かす', `鳴る音（${ringKeyOf(s)}）はそのままで、押さえるコードが変わります。編集画面で決めたキーとカポは変わりません。`,
+    `${now !== c ? `<div class="btnrow" style="margin:0 0 10px"><button class="act" onclick="setCapo(${c})">決めた位置（${capoName(c)}）に戻す</button></div>` : ''}
+    <div class="capolist">${ns.map(n=>`
+      <button class="capor${n === now ? ' on' : ''}${marks[n] ? ' easy' : ''}" data-capo="${n}" onclick="setCapo(${n})">
+        <span class="cn">${capoName(n)}</span>
+        <span class="cp">${esc(niceKey(s, shiftKey(soundKeyOf(s), -n)))}</span>
+        <span class="ce">${[n === c ? '編集で決めた位置' : '', n < 0 ? tuneWord(n) : marks[n] ? '押さえやすい' : ''].filter(Boolean).join('・')}</span>
       </button>`).join('')}</div>
-    <p class="hint">左が位置、右が、鳴る音（${esc(sound||'—')}）を変えずに弾くときの形です。</p>
-    </div>`;
-  document.getElementById('pop').hidden = false;
-}
-function pickCapo(n){
-  const s = songs.find(x=>x.id===openSong); if (!s) return;
-  if (pickDownTune('song', n)) return;
-  if (n === (parseInt(s.capo,10)||0) || !shapePreview(s, s.text, 0, '')){ setCapo(n); return; }
-  askCapo(s, s.text, n, `setCapo(${n})`, `setCapoKeepShape(${n})`);
-}
-// 曲の画面で、押さえるコードはそのままカポだけ動かす。譜面の文字は書き換えない
-function setCapoKeepShape(n){
-  const s = songs.find(x=>x.id===openSong); if (!s || !hasKey(s)) return;
-  const d = n - (parseInt(s.capo,10) || 0);
-  // 文字が何カポ用かも同じだけ動かすと、画面のコードは変わらない（12 で一回りするので −2〜12 に収める）
-  const from = capoBaseOf(s) === 'sound' ? 0 : textCapoOf(s);
-  keepOrigKey(s);
-  s.key = niceKey(s, shiftKey(s.key, d));
-  s.capoBase = 'play'; if (s.sheetCapo != null) s.sheetCapo = 0;
-  const t = from + d;
-  s.textCapo = t < CAPO_MIN ? t + 12 : t > 12 ? t - 12 : t;
-  s.capo = n;
-  persist(); closePop(); render();
+    <p class="hint">歌う高さを変えたいときは、編集画面の「鳴るキー」から選びます。</p>
+    <div class="btnrow">${goEditHtml(s)}</div>`);
 }
 function setCapo(n){
   const s = songs.find(x=>x.id===openSong); if (!s) return;
   if (!hasKey(s)){ needKeyFirst(); return; }
-  if (s.textCapo == null) s.textCapo = s.capo || 0;
-  s.capo = clampCapo(n);
-  persist(); closePop(); render();
+  const c = parseInt(s.capo,10) || 0, to = clampCapo(n);
+  if (to === c) delete capoSeen[s.id]; else capoSeen[s.id] = {n: to, base: c};
+  keepSeen(); closePop(); render();
 }
 function capo(n){
-  const s = songs.find(x=>x.id===openSong); if (!s) return;
-  if (!hasKey(s)){ needKeyFirst(); return; }
-  // 最初に動かすとき、いま書いてある譜面が何カポ用だったかを記録する
-  if (s.textCapo == null) s.textCapo = s.capo || 0;
-  s.capo = clampCapo((s.capo||0)+n);
-  persist(); render();
+  const s = songs.find(x=>x.id===openSong); if (s) setCapo(seenCapoOf(s) + n);
 }
 function setBpm(v){
   const s=songs.find(x=>x.id===openSong); if(!s) return;
@@ -6813,6 +6785,7 @@ function saveEdit(){
   }
   const mc = document.getElementById('myChord');
   if (mc) s.myChord = mc.value.trim();
+  delete capoSeen[s.id]; keepSeen();
   persist();
   editSnap = null;
   const id = editing; editing = null; openSong = id;

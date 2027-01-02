@@ -96,12 +96,14 @@ function check(group, name, pass, detail){
   // 曲の画面
   const sv=await p.evaluate(t=>{ cancelEdit(); const o=[]; for (const ex of [{key:'G',capo:0},{key:'A',capo:2,textCapo:2},{key:'A',capo:5,textCapo:2},{key:'G',capo:2,capoBase:'sound'},{key:'G',capo:0,transpose:2}]) for (const n of [0,1,4,12]){
       const s=Object.assign({id:'v',title:'v',artist:'',text:t,bpm:100,folder:'A',transpose:0,v:2,sv:2,capoBase:'play'},ex); songs=[s]; editing=null; openSong='v'; render();
-      const h=()=>document.getElementById('sheet').innerText, a=h(), k0=keyPitch(soundKeyOf(s)), c0=s.capo; setCapoKeepShape(n);
-      const k1=keyPitch(soundKeyOf(s)), ok=a===h() && s.capo===n && (k0+n-c0+24)%12===k1 && s.text===t;
+      const h=()=>document.getElementById('sheet').innerText, a=h(), j0=JSON.stringify(s), c0=s.capo;
+      const ps=()=>[...document.querySelectorAll('#sheet .sc.c')].map(x=>pc(/^[A-G][#b♯♭]?/.exec(x.textContent.trim())[0].replace('♯','#').replace('♭','b'))), b0=ps(); setCapo(n);
+      const moved=ps().every((x,i)=>(x+n-b0[i]-c0+48)%12===0), fix=JSON.stringify(s)===j0; openKeyPick(); closePop(); setCapo(c0);
+      const ok=moved && fix && a===h() && JSON.stringify(s)===j0 && !capoSeen.v;
       // 書き出して読み戻しても、同じコードが出る
       const q=parseSheet(songToMd(s)); songs=[{id:'v',title:'v',text:q.body,key:q.infoKey,capo:q.infoCapo,origKey:q.origKey,transpose:s.transpose,capoBase:q.capoBase,...(q.textCapo!=null?{textCapo:q.textCapo}:{}),bpm:100,v:2,sv:2}]; render();
       if (!ok || a!==h()) o.push(JSON.stringify(ex)+'→'+n); } openSong=null; return o; }, GS4);
-  check('B','曲の画面で「コードはそのまま」…画面のコードは同じ・鳴るキーだけ動く・書き出しても戻る（20通り）', !sv.length, sv.join(' '));
+  check('B','曲の画面でカポを動かすと、鳴る音は同じでコードだけ変わる。曲のデータは変わらず、決めた位置に戻すと元のコード（20通り）', !sv.length, sv.join(' '));
 
   console.log('\n【C】譜面の音は「どちらで見せるか」の切り替え。押さえる形 ⇄ 鳴る音 で文字を書き換える（2026-12-04 改）');
   // 以前は「文字を動かさない指定」だった。三好さんの指示で ①原曲キー → ②カポ → ③譜面の音 の順に決める形にした
@@ -128,7 +130,7 @@ function check(group, name, pass, detail){
     !document.querySelector('#popGrid .pk') && /自分用キーを選ぶ/.test(document.getElementById('popGrid').innerText)));
   await p.evaluate(()=>closePop());
   const d2=await p.evaluate(()=>{ cancelEdit(); openSong='a'; render(); const s=songs[0], h=()=>document.getElementById('sheet').innerText;
-    const a=h(); setCapo(4); capo(1); setCapoKeepShape(3); openCapo(); const n1=document.querySelectorAll('#popGrid .capor').length; closePop();
+    const a=h(); setCapo(4); capo(1); openCapo(); const n1=document.querySelectorAll('#popGrid .capor').length; closePop();
     openKeyPick(); const n2=document.querySelectorAll('#popGrid .pk').length; closePop();
     return {same:a===h(), capo:s.capo, n1, n2}; });
   check('D','曲の画面でも、カポを押して何も変わらない', d2.same && d2.capo===0 && d2.n1===0 && d2.n2===0, JSON.stringify(d2));
@@ -636,8 +638,8 @@ function check(group, name, pass, detail){
   let ok4 = await same(T[4].text,'Gb') && await same(T[4].view,'Gb') && await same(T[4].pal,'Gb');
   check('T','押さえる形に戻すと、カポ2の形（G♭）で譜面・表示・コードを入れるがそろう', ok4 && T[4].capo===2, JSON.stringify(T[4]));
   check('T','曲の画面でカポ3にすると、表示は F（A♭ の3つ下）', await same(tt.songView,'F'), tt.songView);
-  check('T','そのあと編集を開いても、コードを入れるは譜面の形（G♭）に合う', await same(T[5].pal, T[5].text), JSON.stringify(T[5]));
-  check('T','編集でカポなしにすると、譜面が Ab に戻る（カポ3からではなく、書いたときのカポ2から移す）', T[6].text==='Ab' && T[6].pal==='Ab', JSON.stringify(T[6]));
+  check('T','そのあと編集を開くと、カポは編集で決めた2のまま。譜面・コードを入れるも G♭ のまま', T[5].capo===2 && T[5].text===T[4].text && await same(T[5].pal, T[5].text), JSON.stringify(T[5]));
+  check('T','編集でカポなしにすると、譜面が Ab に戻る（書いたときのカポ2から移す）', T[6].text==='Ab' && T[6].pal==='Ab', JSON.stringify(T[6]));
   console.log('\n【U】押さえ方からコード名を推測・11th/13th・マイコードを変換候補に（2026-12-04 追加）');
   const uu = await p.evaluate(()=>{
     const o={};
@@ -1345,18 +1347,18 @@ function check(group, name, pass, detail){
   console.log('\n【Z】歌う高さを選ぶ・カポ −1／−2（2027-01-02 追加）');
   const hi = await p.evaluate(()=>{
     const o={}, $=i=>document.getElementById(i), T='G  C  D  G\nあさのひかり\nEm  C  D  G\nのなかで';
-    const mk=x=>{ songs=[Object.assign({id:'a',title:'t',artist:'',folder:'A',bpm:100,barsPerLine:8,transpose:0,plays:0,v:2,sv:2,capoBase:'play',text:T},x)]; openSong=null; editing=null; openSongView('a'); return songs[0]; };
-    const chords=()=>[...document.querySelectorAll('#sheet .sc.c')].map(x=>x.textContent.trim()).join(' ');
+    const mk=x=>{ songs=[Object.assign({id:'a',title:'t',artist:'',folder:'A',bpm:100,barsPerLine:8,transpose:0,plays:0,v:2,sv:2,capoBase:'play',text:T},x)]; openSong=null; editing=null; openSongView('a'); editSong('a'); return songs[0]; };
+    const chords=()=>$('eText').value.split('\n').filter(l=>lineKind(l)==='chord').join(' ').split(/\s+/).join(' ');
     const steps=()=>[...document.querySelectorAll('.stepb')].map(x=>x.querySelector('b').textContent+x.dataset.capo);
-    let s=mk({key:'B♭',capo:3,origKey:'B♭'}); openPitchPick('song'); o.steps=steps(); const c0=chords();
+    let s=mk({key:'B♭',capo:3,origKey:'B♭'}); openPitchPick(); o.steps=steps(); const c0=chords();
     document.querySelector('.stepb[data-capo="0"]').click(); o.low=[ringKeyOf(s),s.capo,ownKeyOf(s),origDiffText(s),chords()===c0].join();
-    s=mk({key:'A♭',capo:1,origKey:'F'}); openPitchPick('song'); o.neg=steps().filter(x=>/同じ/.test(x)).join();
-    s=mk({key:'G',capo:0,origKey:''}); openPitchPick('song'); o.none=steps().filter(x=>/同じ/.test(x)).join(); closePop();
-    s=mk({key:'G',capo:0,origKey:'F♯'}); const c1=chords(); openCapo(); o.list=[...document.querySelectorAll('.capor .cn')].slice(0,4).map(x=>x.textContent).join(); pickCapo(-1);
+    s=mk({key:'A♭',capo:1,origKey:'F'}); openPitchPick(); o.neg=steps().filter(x=>/同じ/.test(x)).join();
+    s=mk({key:'G',capo:0,origKey:''}); openPitchPick(); o.none=steps().filter(x=>/同じ/.test(x)).join(); closePop();
+    s=mk({key:'G',capo:0,origKey:'F♯'}); const c1=chords(); openEditCapoPick(); o.list=[...document.querySelectorAll('#popGrid .kprow .pk')].slice(0,4).map(x=>x.firstChild.textContent).join(); pickEditCapo(-1);
     o.m1=[ringKeyOf(s),s.capo,chords()===c1,$('popName').textContent].join();
-    openNoTune('song'); o.cards=[...document.querySelectorAll('.keyask b')].map(x=>x.textContent).join(); o.sub=[...document.querySelectorAll('.asksub')].map(x=>x.textContent).join(); o.last=[...document.querySelectorAll('.keyask i')].pop().textContent;
+    openNoTune(); o.cards=[...document.querySelectorAll('.keyask b')].map(x=>x.textContent).join(); o.sub=[...document.querySelectorAll('.asksub')].map(x=>x.textContent).join(); o.last=[...document.querySelectorAll('.keyask i')].pop().textContent;
     document.querySelector('.keyask').click(); o.same=[ringKeyOf(s),s.capo,ownKeyOf(s),chords().split(' ').slice(0,3).join(' ')].join();
-    s=mk({key:'G',capo:0}); editSong('a'); pickEditCapo(-2); closePop(); saveEdit(); s=songs[0]; const q=parseSheet(songToMd(s));
+    s=mk({key:'G',capo:0}); pickEditCapo(-2); closePop(); saveEdit(); s=songs[0]; const q=parseSheet(songToMd(s));
     o.ed=[s.capo,ringKeyOf(s),s.text.split('\n')[0],q.infoCapo,q.infoKey].join();
     o.range=[clampCapo(-5),clampCapo(20),clampCapo('-1'),clampCapo('')].join();
     closePop(); songs=[]; openSong=null; editing=null; go('list'); return o;
@@ -1364,7 +1366,7 @@ function check(group, name, pass, detail){
   check('Z','原曲 B♭・G の形：高い順に並び、「原曲と同じ」はカポ3', hi.steps.includes('原曲と同じ高さ3') && hi.steps.includes('半音 低く2') && hi.steps.includes('1音半 低く0') && hi.steps.includes('半音 高く4') && hi.steps.indexOf('半音 高く4')<hi.steps.indexOf('半音 低く2'), hi.steps.join());
   check('Z','段を選ぶとカポが決まり、コードは同じで鳴るキーが動く', hi.low==='G,0,G,原曲より1音半低い,true', hi.low);
   check('Z','原曲がカポなしより低いときは、−2 の段が「原曲と同じ」。原曲キーが空なら今とくらべる', hi.neg==='原曲と同じ高さ-2' && hi.none==='今と同じ高さ0', hi.neg+' / '+hi.none);
-  check('Z','カポの一覧に −2・−1 があり、選ぶとコードはそのままで鳴るキーが下がる', hi.list==='カポ −2,カポ −1,カポなし,カポ 1' && hi.m1==='F♯,-1,true,カポ −1にしました', hi.list+' / '+hi.m1);
+  check('Z','カポの一覧に −2・−1 があり、選ぶとコードはそのままで鳴るキーが下がる', hi.list==='−2,−1,なし,1' && hi.m1==='F♯,-1,true,カポ −1にしました', hi.list+' / '+hi.m1);
   check('Z','チューニングを変えずに弾く：カポ2で E・カポ4で D・カポなしで G', /カポ 2 で E の形/.test(hi.cards) && /カポ 4 で D の形/.test(hi.cards) && /カポなしで G の形$/.test(hi.cards) && /^原曲と同じ高さで弾く/.test(hi.sub) && hi.last==='鳴るのは G。原曲より半音高い', hi.cards+' / '+hi.sub+' / '+hi.last);
   check('Z','選ぶと鳴るキーは同じで、コードがその形になる', hi.same==='F♯,2,E,E A B', hi.same);
   check('Z','編集でも −2 を選べて、保存・書き出し・読み直しで残る。範囲は −2〜12', hi.ed==='-2,F,G  C  D  G,-2,F' && hi.range==='-2,12,-1,0', hi.ed+' / '+hi.range);
@@ -1391,6 +1393,27 @@ function check(group, name, pass, detail){
   check('Z','もうある名前なら、まとめるか聞いてから', /「ロック」はもうあります/.test(gr.ask) && gr.before===gr.ren && gr.retry==='ロック' && /^a:ロック,b:ロック,c:ロック/.test(gr.merged), gr.ask+' / '+gr.merged);
   check('Z','空や同じ名前では何も変えない。記号の入った名前や未分類も変えられる', gr.empty && gr.same && gr.q==='<b>R&B</b>/true' && gr.un==='' && gr.none==='弾き語り', JSON.stringify([gr.empty,gr.same,gr.q,gr.none]));
   check('Z','作曲者・バンドで並べているときは出さない', gr.art===0);
+
+  console.log('\n【Z】曲の画面では、キーとカポを編集しない（2027-01-02 追加）');
+  const vw = await p.evaluate(()=>{
+    const o={}, chip=()=>[...document.querySelectorAll('.chipbtn')].slice(0,2).map(x=>x.innerText.replace(/\s+/g,' ').trim()).join(' | '), pop=()=>document.getElementById('pop').innerText.replace(/\s+/g,' ');
+    songs=[{id:'w',title:'w',artist:'',folder:'A',bpm:100,key:'A',capo:2,textCapo:2,origKey:'C',transpose:0,plays:0,v:2,sv:2,capoBase:'play',text:'G  C  D\nあさ'}]; openSong=null; editing=null; capoSeen={}; openSongView('w');
+    const s=songs[0], j=JSON.stringify(s), ch=()=>[...document.querySelectorAll('#sheet .sc.c')].map(x=>x.textContent.trim()).join(' ');
+    o.c0=chip(); openKeyPick(); o.key=document.querySelectorAll('#popGrid .pk, #popGrid .keyask, #popGrid input').length; o.keyTxt=pop(); closePop();
+    openCapo(); o.ask=document.querySelectorAll('.stepb, .keyask').length; o.mark=document.querySelector('.capor[data-capo="2"]').innerText.includes('編集で決めた位置');
+    document.querySelector('.capor[data-capo="5"]').click(); o.noask=document.getElementById('pop').hidden; o.c5=chip(); o.ch5=ch(); o.same=JSON.stringify(s)===j;
+    o.kept=JSON.parse(localStorage.getItem('cn_capoSeen')).w.n; o.md=songToMd(s).includes('capo: 2');
+    editSong('w'); o.ed=[curEdit().capo, ownKeyOf(curEdit()), document.getElementById('eText').value.split('\n')[0]].join(); cancelEdit(); openSongView('w'); o.again=ch();
+    openCapo(); document.querySelector('#popGrid .act').click(); o.back=ch()+' '+chip()+' '+localStorage.getItem('cn_capoSeen');
+    setCapo(5); editSong('w'); setEditCapo(0); saveEdit(); o.saved=ch()+' '+chip();
+    s.capo=0; setCapo(3); songs[0].capo=1; render(); o.other=chip();                     // ほかの端末で編集のカポが変わって届いたとき
+    songs=[]; capoSeen={}; localStorage.removeItem('cn_capoSeen'); openSong=null; editing=null; go('list'); return o;
+  });
+  check('Z','キーを押しても見るだけ。選ぶものは出ない', vw.key===0 && /見るだけ/.test(vw.keyTxt) && /自分用キー G ＋ カポ 2/.test(vw.keyTxt) && /原曲キー C/.test(vw.keyTxt), vw.keyTxt);
+  check('Z','カポは2択を聞かずにコードだけ変わり、曲のデータ・書き出しは編集で決めた値のまま', vw.ask===0 && vw.mark && vw.noask && vw.ch5==='E A B' && vw.same && vw.md && vw.kept===5, JSON.stringify(vw));
+  check('Z','上の帯に、見ているカポと決めた位置が出る。鳴るキーは同じ', vw.c0==='Key A | Capo 2 G' && /^Key A \| Capo 5 ?E ?（決めた位置 2）$/.test(vw.c5), vw.c0+' / '+vw.c5);
+  check('Z','編集を開くと決めた値のまま。曲に戻っても見ているカポは残り、「決めた位置に戻す」で戻る', vw.ed==='2,G,G  C  D' && vw.again==='E A B' && vw.back==='G C D Key A | Capo 2 G null', vw.ed+' / '+vw.again+' / '+vw.back);
+  check('Z','編集で保存したときや、決めたカポが変わったときは、決めた値から見る', vw.saved==='A D E Key A | Capo 0' && /Capo 1/.test(vw.other) && !/決めた位置/.test(vw.other), vw.saved+' / '+vw.other);
 
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);

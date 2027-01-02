@@ -52,10 +52,9 @@ console.log(await pg.evaluate(()=>[...document.querySelectorAll('.capor')].map(r
 await pg.screenshot({path:'capo.png',clip:{x:0,y:0,width:430,height:780}});
 
 console.log('\n--- カポ5 を選ぶ ---');
-await pg.click('.capor:nth-child(8)');
+await pg.click('.capor:nth-child(6)');
 await pg.waitForTimeout(350);
 console.log(await pg.evaluate(()=>[...document.querySelectorAll('.keyask')].map(r=>'  '+r.innerText.replace(/\s+/g,' ').trim()).join('\n')));
-await pg.locator('.keyask').first().click();      // 鳴る音はそのまま
 await pg.waitForTimeout(350);
 console.log(await pg.evaluate(()=>{
   const b=[...document.querySelectorAll('.chipbtn b')];
