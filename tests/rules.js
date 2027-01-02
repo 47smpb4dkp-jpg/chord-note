@@ -1458,6 +1458,34 @@ function check(group, name, pass, detail){
   check('Z','速さ（小節 ○%）と待つ秒数を曲ごとに変えられる。「同じ速さ」にも戻せる', bs.adj==='110/5/true/110 %/5 秒/小節 110 % / 120 BPM' && bs.faster===1.82 && bs.same==='false,140' && bs.again==='true,150' && bs.max===20 && bs.min===0, bs.adj+' / '+bs.note);
   check('Z','小節線のない曲も、待ってから今までの速さで進む。曲の終わりで止まる', bs.plain==='140,false,true' && bs.w0===0 && bs.w1>3 && bs.end, JSON.stringify([bs.plain,bs.w0,bs.w1,bs.end]));
 
+  console.log('\n【Z】小節線のボタン・この曲でよく使うコード（2027-01-02 追加）');
+  const sc = await p.evaluate(()=>{
+    const o={}, $=i=>document.getElementById(i), mk=(x)=>Object.assign({id:'s',title:'s',artist:'',folder:'A',key:'C',capo:0,bpm:100,transpose:0,plays:0,v:2,sv:2,capoBase:'play',text:''},x);
+    const bar=(txt,at)=>{ const ta=curEditText(); ta.value=txt; ta.setSelectionRange(at,at); document.querySelector('.barbtn').click(); return ta.value.replace(/\n/g,'/')+'@'+ta.selectionStart; };
+    const slots=()=>[...document.querySelectorAll('#songChords .pk')].map(x=>x.textContent).join(' ');
+    songs=[mk({myChord:'Cadd9',text:'C   Cadd9   Fmaj7   G\nあ'})]; openSong=null; openSongView('s'); editSong('s'); const s=songs[0];
+    o.mid=bar('C   G   Am\nあいう',1); o.end=bar('C\nあ',1); o.empty=bar('',0); o.head=bar('C   G\nあいう',0); o.tight=bar('C G   Am\nあ',2); o.lyr=bar('C   G\nあいう',7);
+    const ta=$('eText'); ta.value='C'; ta.setSelectionRange(1,1); insertBar(); insertChord('G'); insertBar(); insertChord('Am'); o.chain=ta.value;
+    o.bars=barPlan('| C | G\nあ\n'+ta.value+'\nい').rows.map(x=>x.bars).join();
+    ta.value='C   Cadd9   Fmaj7   B7sus4\nあ\n\nG\nい';
+    o.s0=slots(); openSongChord(1); o.cand=[...document.querySelectorAll('#popGrid .pk')].map(x=>x.textContent).join(); [...document.querySelectorAll('#popGrid .pk')].find(x=>x.textContent==='B7sus4').click(); o.s1=slots();
+    openSongChord(2); setSongChord(2,'あいう'); o.bad=!$('pop').hidden && /読めません/.test($('songChordMsg').textContent); setSongChord(2,'Cadd9'); o.dup=/もう置いて/.test($('songChordMsg').textContent); setSongChord(2,'Am7/G'); setSongChord(3,'F#m7-5'); o.s2=slots();
+    ta.setSelectionRange(1,1); document.querySelectorAll('#songChords .pk')[1].click(); o.ins=ta.value.split('\n')[0];
+    document.querySelector('#songChords .mini').click(); document.querySelectorAll('#songChords .pk')[3].click(); o.ed=$('songChordNew').value; setSongChord(3,''); document.querySelector('#songChords .mini').click(); o.s3=slots();
+    setEditCapo(2); o.capo=slots()+' '+$('eText').value.split('\n')[0].split(/\s+/)[0]; setEditCapo(0); o.capo0=slots();
+    setEditCapoKeepShape(3); o.keep=slots(); saveEdit(); editSong('s'); o.saved=slots()+' '+JSON.stringify(s.songChords)+(s.myChord===undefined); setSongChord(0,'C7'); cancelEdit(); o.cancel=songs[0].songChords[0];
+    o.cloud=JSON.stringify(forCloud(songs[0]).songChords);
+    // 新規登録・中身を見る
+    songs=[]; openSong=null; go('new'); draft={text:'C  G\nあ',title:'新しい曲',artist:'',key:'C',capo:0,folder:'',capoBase:'play',transpose:0}; render(); setSongChord(0,'Gsus4'); o.newBar=!!document.querySelector('.barbtn'); saveDraft(); o.neu=JSON.stringify((songs[0]||{}).songChords);
+    draft.songChords=undefined; songs=[]; batch=[{title:'b',artist:'',text:'C  G\nあ',key:'C',capo:0,folder:'',pick:true,bpm:100}]; tab='new'; batchEdit=0; batchDraft=null; openSong=null; editing=null; render(); setSongChord(0,'Dm9'); o.bat=slots()+JSON.stringify(batch[0].songChords||null);
+    batch=[]; batchEdit=null; batchDraft=null; songs=[]; go('list'); return o; });
+  check('Z','小節線：空いている所に入れると、コードの位置は動かない。行の頭に足すと、下の歌詞も一緒に送る', sc.mid==='C | G   Am/あいう@3' && sc.end==='C | /あ@4' && sc.empty==='| @2' && sc.head==='| C   G/　あいう@2' && sc.tight==='C | G Am/あ@4', JSON.stringify(sc));
+  check('Z','小節線とコードを続けて押すと、小節として数えられる。歌詞の行には入らない', sc.chain==='C | G | Am' && sc.lyr.startsWith('C   G/あいう@'), sc.chain+' / '+sc.lyr+' / '+sc.bars);
+  check('Z','よく使うコードは曲ごとに4つ。前の「好きなコード」を引き継ぎ、この曲に出てくるコードを候補に出す', sc.s0==='Cadd9 ＋ ＋ ＋' && /B7sus4/.test(sc.cand) && sc.s1==='Cadd9 B7sus4 ＋ ＋' && sc.s2==='Cadd9 B7sus4 Am7/G F#m7-5', sc.s0+' / '+sc.cand+' / '+sc.s2);
+  check('Z','押すと入る。「変える」で直す・空ける。読めない名前と同じ名前は置かない', sc.ins.startsWith('C B7sus4') && sc.ed==='F#m7-5' && sc.s3==='Cadd9 B7sus4 Am7/G ＋' && sc.bad && sc.dup, JSON.stringify([sc.ins,sc.ed,sc.s3,sc.bad,sc.dup]));
+  check('Z','カポを変えて譜面が書き直されると、枠のコードも一緒に変わる。「コードはそのまま」なら変わらない', /^(A#|Bb)add9 A7sus4 Gm7\/F ＋ \1$/.test(sc.capo) && sc.capo0==='Cadd9 B7sus4 Am7/G ＋' && sc.keep===sc.capo0, sc.capo+' / '+sc.capo0+' / '+sc.keep);
+  check('Z','保存すると残り、やめると戻る。新規登録・「中身を見る」でも使える', /\["Cadd9","B7sus4","Am7\/G"\]true$/.test(sc.saved) && sc.cancel==='Cadd9' && sc.cloud==='["Cadd9","B7sus4","Am7/G"]' && sc.newBar && sc.neu==='["Gsus4"]' && sc.bat==='Dm9 ＋ ＋ ＋null', JSON.stringify([sc.saved,sc.cancel,sc.neu,sc.bat]));
+
   console.log('\n' + '='.repeat(60));
   console.log(`結果: OK ${ok} 件 / NG ${ng} 件`);
   if (fails.length){ console.log('\n■ 干渉しているもの:'); fails.forEach(f=>console.log('  - '+f)); }

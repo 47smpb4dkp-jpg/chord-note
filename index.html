@@ -283,6 +283,11 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .picker.cp .pk.sub{opacity:.78;font-size:.76rem;padding:5px 9px}
 .mypk{display:inline-flex;align-items:center;gap:5px}
 .picker.cp .mypk input{width:92px}
+.picker.cp .pk.barbtn{font-family:var(--font-ja);flex-direction:row;align-items:center;white-space:nowrap}
+.picker.cp .pk.barbtn b{color:var(--accent);font-family:monospace;margin-right:2px}
+.picker.cp .pk.slot{border-style:dashed;color:var(--fg-dim);min-width:46px;background:transparent}
+.picker.cp .pk.slotedit{border-color:var(--accent);border-style:dashed}
+.sclab{font-size:.72rem;color:var(--fg-dim)}
 /* 押すとタブが開くボタン（ジャンル・キー・カポ） */
 .pkbig{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);
   border-radius:9px;padding:9px 11px;font:inherit;font-size:.92rem;color:var(--fg);cursor:pointer;
@@ -1777,6 +1782,7 @@ function chordBarHtml(){
     ${headLine('コードを入れる', 'chordbar',
       '<span style="font-size:.72rem;color:var(--fg-dim)">コード譜のカーソルのところに入ります</span>')}
     <div class="picker cp" id="palette"></div>
+    <div class="picker cp" id="songChords" style="margin:8px 0 14px;align-items:center"></div>
     <div class="picker cp" id="chordSuggest" hidden style="margin-top:6px"></div>
     ${headLine('自動で直す', 'tidysheet',
       '<span style="font-size:.72rem;color:var(--fg-dim)">コードの行だけを直します。歌詞は触りません</span>')}
@@ -1959,7 +1965,11 @@ const HELP = {
       分数コードは<b>半角の /</b> で書いてください。</p>`],
   chordbar: ['コードを入れる', `
     <p>押すと、<b>コード譜のカーソルの位置</b>にそのコードが入ります。
-      右の空欄に打ち込めば、一覧にないコードも入れられます。</p>`],
+      一覧にないコードは、コード譜にそのまま打っても入ります。</p>
+    <p><b>小節線</b>…カーソルの所に「|」が入ります。コードの間の空いている所に入れれば、ほかのコードの位置は動きません。
+      小節線のある曲は、自動スクロールが小節の数に合わせて進みます。</p>
+    <p><b>この曲でよく使う</b>…曲ごとに4つまで、コードを置いておける枠です。「＋」で置き、押すとコード譜に入ります。
+      入れ替えるときは「変える」を押してから、枠を押してください。カポやキーを変えると、枠のコードも一緒に変わります。</p>`],
   memobar: ['メモを入れる', `
     <p>「2回し」「ここから」のような覚え書きを、<b>括弧で囲んで</b>差し込みます。
       括弧で囲むので<b>コードとして読まれず</b>、移調やカポを動かしても動きません。</p>`],
@@ -2261,7 +2271,9 @@ function setEditCapoKeepShape(n){
 // 編集中の文字を n 半音ずらす
 function retuneEdit(s, n, key){
   const ta = curEditText(); if (!ta || !n) return;
-  ta.value = retuneText(ta.value, n, s.acc === 'flat' ? true : s.acc === 'sharp' ? false : usesFlat(key) || keyPrefersFlat(key));
+  const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : usesFlat(key) || keyPrefersFlat(key);
+  ta.value = retuneText(ta.value, n, pref);
+  retuneSongChords(s, n, pref);
   if (s === draft) draft.text = ta.value;
 }
 /* 自分用キーを選ぶ。アプリが譜面を読んでカポを決めることはしない（2027-01-02 三好さん。
@@ -2356,6 +2368,7 @@ function setEditCapo(n){
     const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false
                : keyPrefersFlat(shiftKey(sound, -to));
     ta.value = retuneText(ta.value, from - to, pref);
+    retuneSongChords(s, from - to, pref);
     if (s === draft) draft.text = ta.value;
   }
   s.capo = to;
@@ -6560,14 +6573,9 @@ function keepChord(name){
   alertShare(`${name} をマイコードに入れました`);
 }
 
-function setMyChord(v){
-  const s = songs.find(x=>x.id===editing);
-  if (s){ s.myChord = v; }
-}
-
 /* ---- 編集 ---- */
 let editSnap = null;
-function editSong(id){ if (isViewer) return; stopScroll(); stopSongRec(); stopMetro();
+function editSong(id){ if (isViewer) return; songChordEdit = false; stopScroll(); stopSongRec(); stopMetro();
   // キーやカポを直すとその場で効くので、戻れるように控えを取っておく
   const s0 = songs.find(x=>x.id===id);
   editSnap = s0 ? JSON.stringify(s0) : null;
@@ -6598,17 +6606,105 @@ function drawPalette(){
   const forPalette = sheetTargetKeyOf(s);
   const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : undefined;
   const {main, extra} = paletteFor(forPalette || s.key, pref);
-  const mine = s.myChord || '';
   box.innerHTML =
     main.map(c=>`<button class="pk" onclick="insertChord('${c}')">${esc(c)}</button>`).join('') +
     `<span class="tabdiv"></span>` +
     extra.map(c=>`<button class="pk sub" onclick="insertChord('${c}')">${esc(c)}</button>`).join('') +
-    `<span class="tabdiv"></span>
-     <span class="mypk">
-       <input type="text" id="myChord" value="${esc(mine)}" placeholder="好きなコード"
-         oninput="setMyChord(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();insertChord(this.value)}">
-       <button class="pk" onclick="insertChord(document.getElementById('myChord').value)">入れる</button>
-     </span>`;
+    `<span class="tabdiv"></span><button class="pk barbtn" onclick="insertBar()" aria-label="小節線を入れる"><b>|</b> 小節線</button>`;
+  drawSongChords();
+}
+
+/* ---- この曲でよく使うコード（2027-01-02 三好さん）。曲ごとに4つまで置いておき、押すと入る ----
+   コード譜と同じ形の名前で持つ。カポやキーを変えて譜面を書き直すときは、いっしょに書き直す（retuneSongChords）。
+   前の「好きなコード」（s.myChord・1つだけ）は、1つ目の枠として引き継ぐ */
+const SONG_CHORDS = 4;
+let songChordEdit = false;
+function songChordsOf(s){
+  const a = Array.isArray(s.songChords) ? s.songChords : [s.myChord];
+  return a.map(x=>String(x||'').trim()).filter(Boolean).slice(0, SONG_CHORDS);
+}
+function putSongChords(s, list){ s.songChords = list; delete s.myChord; }
+function retuneSongChords(s, n, pref){
+  const a = songChordsOf(s);
+  if (n && a.length) putSongChords(s, a.map(c=>transposeChord(c, n, pref)));
+}
+function drawSongChords(){
+  const box = document.getElementById('songChords'), s = curEdit();
+  if (!box || !s) return;
+  const a = songChordsOf(s);
+  if (!a.length) songChordEdit = false;
+  box.innerHTML = `<span class="sclab">この曲でよく使う</span>` +
+    Array.from({length: SONG_CHORDS}, (_, i)=> a[i]
+      ? `<button class="pk${songChordEdit ? ' slotedit' : ''}" onclick="tapSongChord(${i})">${esc(a[i])}</button>`
+      : `<button class="pk slot" onclick="openSongChord(${i})" aria-label="よく使うコードを置く">＋</button>`).join('') +
+    (a.length ? `<button class="mini" onclick="songChordEdit=!songChordEdit;drawSongChords()">${songChordEdit ? 'できた' : '変える'}</button>` : '');
+}
+function tapSongChord(i){
+  const s = curEdit(); if (!s) return;
+  if (songChordEdit) openSongChord(i); else insertChord(songChordsOf(s)[i]);
+}
+// 枠に置くコードを決める窓。この曲に出てくるのに上の並びに無いコードと、マイコードを候補に出す
+function openSongChord(i){
+  const s = curEdit(), ta = curEditText(); if (!s) return;
+  const a = songChordsOf(s), now = a[i] || '', cnt = {};
+  parseBody(ta ? ta.value : s.text || '').forEach(b=>(b.chords || []).forEach(c=>{
+    if (c.kind !== 'c') return;
+    const x = (c.disp || c.text).replace(/[|｜\/／]+$/, ''); if (x) cnt[x] = (cnt[x] || 0) + 1;
+  }));
+  const shown = new Set([...document.querySelectorAll('#palette .pk:not(.barbtn)')].map(b=>normTok(b.textContent)).concat(a.map(normTok)));
+  const inSong = Object.keys(cnt).filter(c=>!shown.has(normTok(c))).sort((x,y)=>cnt[y] - cnt[x]).slice(0, 8);
+  const mine = [...new Set(myChords.map(m=>String(m.name||'').trim()))].filter(c=>c && !shown.has(normTok(c)) && !inSong.includes(c)).slice(0, 8);
+  const row = (name, list) => list.length ? `<p class="hint" style="margin:12px 0 5px">${name}</p><div class="picker cp">${
+    list.map(c=>`<button class="pk" data-c="${esc(c)}" onclick="setSongChord(${i}, this.dataset.c)">${esc(c)}</button>`).join('')}</div>` : '';
+  popPick('この曲でよく使うコード', 'ここに置いたコードは、押すだけでコード譜に入ります。',
+    `<div class="mypk" style="width:100%"><input type="text" id="songChordNew" value="${esc(now)}" placeholder="例: Cadd9" autocapitalize="off" autocomplete="off"
+        style="flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();setSongChord(${i}, this.value)}">
+      <button class="act" onclick="setSongChord(${i}, document.getElementById('songChordNew').value)">置く</button></div>
+    <p class="stepnote" id="songChordMsg" hidden></p>
+    ${row('この曲に出てくるコード', inSong)}${row('マイコード', mine)}
+    ${now ? `<div class="btnrow"><button class="ghost" onclick="setSongChord(${i}, '')">この枠を空ける</button></div>` : ''}`);
+}
+function setSongChord(i, v){
+  const s = curEdit(); if (!s) return;
+  const a = songChordsOf(s), name = String(v||'').trim(), c = name && classify(name);
+  const say = m=>{ const e = document.getElementById('songChordMsg'); if (e){ e.textContent = m; e.hidden = false; } };
+  if (!name && !a[i]){ say('コードの名前を書いてください。'); return; }
+  if (name && (!c || c.kind !== 'c')){ say('コードとして読めませんでした。Am7、C/G のように書いてください。'); return; }
+  if (name && a.some((x, k)=>k !== i && normTok(x) === normTok(name))){ say('そのコードは、もう置いてあります。'); return; }
+  if (name) a[Math.min(i, a.length)] = name; else a.splice(i, 1);
+  putSongChords(s, a);
+  closePop(); drawSongChords();
+}
+
+/* 小節線を入れる。コードの行の空いている所なら、空白と置きかえてコードの位置を動かさない。
+   空きが無い所では字を足し、うしろの空きを詰めて、その先のコードの位置を守る */
+function insertBar(){
+  const ta = curEditText(); if (!ta) return;
+  const v = ta.value, at = ta.selectionStart, from = v.lastIndexOf('\n', at - 1) + 1;
+  const end = v.indexOf('\n', at) < 0 ? v.length : v.indexOf('\n', at), line = v.slice(from, end), col = at - from;
+  if (line.trim() && lineKind(line) !== 'chord' && !/^[\s　|｜]*$/.test(line)){
+    alertShare('コードの行にカーソルを置いてから押してください'); ta.focus(); return;
+  }
+  const sp = c => c === undefined || c === ' ' || c === '　';
+  let out = null, pos = 0, below = null;
+  for (const k of [col, col + 1]){
+    if (line[k] === ' ' && sp(line[k-1]) && sp(line[k+1]) && sp(line[col])){ out = line.slice(0, k) + '|' + line.slice(k + 1); pos = k + 1; break; }
+  }
+  if (out === null){
+    const head = line.slice(0, col), rest = line.slice(col);
+    const ins = (sp(head[head.length-1]) ? '' : ' ') + '|' + (rest && sp(rest[0]) ? '' : ' ');
+    let need = ins.length, tail = rest;
+    if (!head.trim() && rest.trim()){
+      // 行の頭に足すとき。下の歌詞も同じだけ右へ送る（全角1つ＝半角2つ）
+      const e2 = v.indexOf('\n', end + 1) < 0 ? v.length : v.indexOf('\n', end + 1), nx = end < v.length ? v.slice(end + 1, e2) : '';
+      if (ins.length === 2 && nx.trim() && lineKind(nx) === 'lyric') below = {end: e2, text: '　' + nx};
+    } else tail = rest.replace(/ {2,}/g, g=>{ const d = Math.min(need, g.length - 1); need -= d; return g.slice(d); });
+    out = head + ins + tail; pos = head.length + ins.length;
+  }
+  ta.value = v.slice(0, from) + out + (below ? '\n' + below.text + v.slice(below.end) : v.slice(end));
+  ta.selectionStart = ta.selectionEnd = from + pos;
+  ta.focus();
+  ta.dispatchEvent(new Event('input', {bubbles:true}));
 }
 
 function livePreview(){
@@ -6969,8 +7065,6 @@ function saveEdit(){
     s.vname = want && want !== (s.vname||'').trim()
       ? uniqueVersionName(groupKey(s), want) : want;
   }
-  const mc = document.getElementById('myChord');
-  if (mc) s.myChord = mc.value.trim();
   delete capoSeen[s.id]; keepSeen();
   persist();
   editSnap = null;
@@ -7029,6 +7123,7 @@ function setCapoBase(v){
     const goal = next === 'sound' ? sound : shiftKey(sound, -toCapo);
     const pref = s.acc === 'flat' ? true : s.acc === 'sharp' ? false : keyPrefersFlat(goal);
     ta.value = retuneText(ta.value, up, pref);
+    retuneSongChords(s, up, pref);
     if (s === draft) draft.text = ta.value;
   }
   s.capoBase = next;
@@ -8073,6 +8168,7 @@ function importBatch(){
       artist:b.artist||'', key:(b.key||'').trim(), capo:b.capo||0,
       ...(b.textCapo != null ? {textCapo: b.textCapo} : {}),
       ...(b.origKey != null ? {origKey: b.origKey} : {}),
+      ...(songChordsOf(b).length ? {songChords: songChordsOf(b)} : {}),
       ...(b.acc ? {acc: b.acc} : {}),
       bpm:b.bpm||100, barsPerLine:8, transpose:0, plays:0, v:2, text:b.text});
   });
@@ -10320,6 +10416,7 @@ function saveDraft(){
       bpm: draft.bpm || p.bpm || 100, barsPerLine:8, transpose:0, plays:0, v:2, sv:2, text};
     if (draft.acc) one.acc = draft.acc;
     if (draft.origKey != null) one.origKey = draft.origKey;
+    if (songChordsOf(draft).length) one.songChords = songChordsOf(draft);
     songs.push(one);
     persist();
     draft = {text:'', title:'', artist:'', key:'', capo:0, folder:'', capoBase:'play', transpose:0, keyEdited:false, keyGuessed:false};
